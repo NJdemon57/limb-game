@@ -10,6 +10,7 @@ const ATTACK_COOLDOWN := 1.2
 const SPEED_MULT := 0.9
 const HUNCH := -0.4
 const WAKE_RADIUS := 7.0
+const HEALTH := {"head": 90.0, "torso": 300.0}  # three times a player's
 
 var body := LimbBody.new()
 var rig: BodyRig
@@ -26,6 +27,8 @@ var _swing_t := 0.0
 var _last_hp := -1.0
 
 func _ready() -> void:
+	body.max_hp = HEALTH.duplicate()
+	body.reset()
 	collision_layer = BodyRig.LAYER_CHARACTERS
 	collision_mask = BodyRig.LAYER_WORLD | BodyRig.LAYER_CHARACTERS | BodyRig.LAYER_DEBRIS
 	# only the level is ground that carries you; items and body parts are not moving platforms

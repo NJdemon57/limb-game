@@ -115,3 +115,15 @@ func test_dormant_creature_wakes_when_hit() -> void:
 	creature.rig.apply_wound("arm_l", creature.rig.voxel_part("arm_l").global_position, Vector3.FORWARD, Wound.Kind.BLUNT)
 	await frames(30)
 	assert_false(creature.dormant)
+
+func test_creature_has_triple_health() -> void:
+	await _setup()
+	assert_near(creature.body.hp("torso"), 300.0, 0.01, "creature torso")
+	assert_near(creature.body.hp("head"), 90.0, 0.01, "creature head")
+	assert_near(player.body.hp("torso"), 100.0, 0.01, "player torso unchanged")
+	assert_near(player.body.hp("head"), 30.0, 0.01, "player head unchanged")
+
+func test_creature_survives_what_kills_a_player() -> void:
+	await _setup()
+	creature.body.damage("torso", 150.0)
+	assert_true(creature.body.alive)

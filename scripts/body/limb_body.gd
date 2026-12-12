@@ -15,6 +15,8 @@ const VITAL := ["head", "torso"]
 const VITAL_HP := {"head": 30.0, "torso": 100.0}
 
 var alive := true
+## Starting health of head and torso. Creatures set their own, then call reset().
+var max_hp := VITAL_HP.duplicate()
 var _hp := {}
 var _state := {}
 
@@ -23,7 +25,7 @@ func _init() -> void:
 
 func reset() -> void:
 	alive = true
-	_hp = VITAL_HP.duplicate()
+	_hp = max_hp.duplicate()
 	for l in LIMBS:
 		_state[l] = State.PRESENT
 

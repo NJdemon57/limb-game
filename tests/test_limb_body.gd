@@ -108,3 +108,13 @@ func test_counts() -> void:
 	var b := _make(); b.remove_limb("arm_l"); b.remove_limb("leg_r")
 	assert_eq(b.arm_count(), 1)
 	assert_eq(b.leg_count(), 1)
+
+func test_custom_max_hp() -> void:
+	var b := LimbBody.new()
+	b.max_hp = {"head": 90.0, "torso": 300.0}
+	b.reset()
+	assert_near(b.hp("torso"), 300.0)
+	b.damage("torso", 299.0)
+	assert_true(b.alive)
+	b.damage("torso", 1.0)
+	assert_false(b.alive)
