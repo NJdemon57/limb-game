@@ -9,7 +9,7 @@ var _body: LimbBody
 
 func _init(body: LimbBody) -> void:
 	_body = body
-	body.limb_lost.connect(_on_limb_lost)
+	body.limb_disabled.connect(_on_limb_lost)
 	body.died.connect(func(): _drop_and_emit())
 
 func can_hold(item: ItemData) -> bool:

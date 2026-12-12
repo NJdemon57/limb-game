@@ -61,3 +61,10 @@ func test_death_drops_item() -> void:
 	p[0].kill()
 	assert_eq(p[1].held, null)
 	assert_eq(drops.size(), 1)
+
+func test_stump_arm_drops_bow() -> void:
+	var p := _make()
+	p[1].pick_up(ItemData.bow())
+	p[0].disable_limb("arm_l")
+	assert_eq(p[1].held, null)
+	assert_eq(drops.size(), 1)

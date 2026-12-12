@@ -1,49 +1,80 @@
 class_name LimbBody
 extends RefCounted
-## Health and presence of each body part. Shared by players and creatures.
+## Which body parts a character has and whether they still work. Shared by players and creatures.
+## Arms and legs have no health: the voxels decide. They are PRESENT (working), a STUMP
+## (attached but the hand/foot is gone) or GONE. Head and torso keep health and cause death.
 
-signal limb_lost(limb: String)
+signal limb_disabled(limb: String)  # stopped working (stump or gone)
+signal limb_lost(limb: String)      # nothing of it is left attached
 signal died
 
+enum State { PRESENT, STUMP, GONE }
+
 const LIMBS := ["head", "torso", "arm_l", "arm_r", "leg_l", "leg_r"]
-const MAX_HP := {"head": 30.0, "torso": 100.0, "arm_l": 40.0, "arm_r": 40.0, "leg_l": 50.0, "leg_r": 50.0}
 const VITAL := ["head", "torso"]
+const VITAL_HP := {"head": 30.0, "torso": 100.0}
 
 var alive := true
 var _hp := {}
+var _state := {}
 
 func _init() -> void:
 	reset()
 
 func reset() -> void:
 	alive = true
-	_hp = MAX_HP.duplicate()
+	_hp = VITAL_HP.duplicate()
+	for l in LIMBS:
+		_state[l] = State.PRESENT
 
+func state(l: String) -> int:
+	return _state.get(l, State.GONE)
+
+## Arms/legs: still working. Head/torso: still on the body (true on an intact corpse).
 func has_limb(l: String) -> bool:
-	return _hp.get(l, 0.0) > 0.0
+	if l in VITAL:
+		return _hp.get(l, 0.0) > 0.0
+	return state(l) == State.PRESENT
+
+func is_attached(l: String) -> bool:
+	return state(l) != State.GONE
 
 func hp(l: String) -> float:
 	return _hp.get(l, 0.0)
 
+## Only head and torso take health damage.
 func damage(l: String, amount: float) -> void:
-	if not alive or not has_limb(l):
+	if not alive or not l in VITAL or not has_limb(l):
 		return
 	_hp[l] = maxf(_hp[l] - amount, 0.0)
 	if _hp[l] <= 0.0:
-		_lose(l)
+		kill()
 
-func remove_limb(l: String) -> bool:
-	if not alive or not has_limb(l):
+func disable_limb(l: String) -> bool:
+	if not alive or l in VITAL or state(l) != State.PRESENT:
 		return false
-	_hp[l] = 0.0
-	_lose(l)
+	_state[l] = State.STUMP
+	limb_disabled.emit(l)
 	return true
 
-func _lose(l: String) -> void:
+func remove_limb(l: String) -> bool:
+	if not alive:
+		return false
 	if l in VITAL:
+		if not has_limb(l):
+			return false
+		_hp[l] = 0.0
+		_state[l] = State.GONE
 		kill()
-	else:
-		limb_lost.emit(l)
+		return true
+	if state(l) == State.GONE:
+		return false
+	var was_working := state(l) == State.PRESENT
+	_state[l] = State.GONE
+	if was_working:
+		limb_disabled.emit(l)
+	limb_lost.emit(l)
+	return true
 
 func kill() -> void:
 	if not alive:
