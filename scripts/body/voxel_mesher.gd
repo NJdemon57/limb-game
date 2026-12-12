@@ -3,7 +3,7 @@ extends RefCounted
 ## Builds one mesh from a VoxelGrid, with only the faces you can see.
 ## Outer (skin) faces get a small per-voxel brightness change; faces opened by a cut are darker.
 
-## Per face: normal, then its 6 triangle corners on a unit cube (counter-clockwise from outside).
+## Per face: normal, then its 6 triangle corners on a unit cube (two triangles, clockwise from outside).
 static var _FACES: Array = _make_faces()
 
 static func _make_faces() -> Array:
@@ -18,7 +18,7 @@ static func _make_faces() -> Array:
 	var out := []
 	for q in quads:
 		var c: Array = q[1]
-		out.append([q[0], PackedVector3Array([c[0], c[1], c[2], c[0], c[2], c[3]])])
+		out.append([q[0], PackedVector3Array([c[0], c[2], c[1], c[0], c[3], c[2]])])  # clockwise from outside: Godot's front side
 	return out
 
 static func _shade(rx: int, ry: int, rz: int) -> float:
@@ -102,5 +102,6 @@ static func face_count(mesh: ArrayMesh) -> int:
 static func material() -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.vertex_color_use_as_albedo = true
+	m.vertex_color_is_srgb = true  # colours are picked like albedo colours (sRGB)
 	m.roughness = 0.9
 	return m
