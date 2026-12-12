@@ -136,3 +136,15 @@ func test_death_shows_head_again() -> void:
 	player.body.kill()
 	await frames(3)
 	assert_eq(mesh.cast_shadow, GeometryInstance3D.SHADOW_CASTING_SETTING_ON, "corpse head visible")
+
+func test_first_person_forearm_points_forward() -> void:
+	await _setup()
+	player.set_first_person(true)
+	player.set_look(0.0, 0.0)
+	await frames(15)
+	var elbow := player.rig.lower("arm_r").global_position
+	var fore := player.camera().global_basis.inverse() * (player.rig.hand_point("arm_r") - elbow)
+	assert_true(-fore.z > 0.8 * fore.length(), "forearm points ahead: %s" % fore)
+	var upper_dir := (elbow - player.rig.part("arm_r").global_position).normalized()
+	var fore_dir := (player.rig.hand_point("arm_r") - elbow).normalized()
+	assert_true(upper_dir.dot(fore_dir) < cos(0.3), "elbow is bent: %f" % upper_dir.dot(fore_dir))

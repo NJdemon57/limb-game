@@ -102,9 +102,18 @@ func _physics_process(delta: float) -> void:
 		if pose.has("head"): pose.head.x -= HUNCH * 0.8
 		for a in ["arm_l", "arm_r"]:
 			if pose.has(a): pose[a].x += 0.35  # arms hang forward
+		for e in ["elbow_l", "elbow_r"]:
+			if pose.has(e): pose[e].x += 0.35  # long forearms curl in, claws ready
+		# crouched, predatory stance: knees stay bent
+		for k in ["knee_l", "knee_r"]:
+			if pose.has(k): pose[k].x -= 0.3
+		for l in ["leg_l", "leg_r"]:
+			if pose.has(l): pose[l].x += 0.15
 	if _swing_t > 0.0:
 		for a in ["arm_l", "arm_r"]:
 			if pose.has(a): pose[a] = Vector3(2.0 if mode <= Locomotion.Mode.HOP else 3.0, 0, 0)
+		for e in ["elbow_l", "elbow_r"]:
+			if pose.has(e): pose[e] = Vector3(0.1, 0, 0)  # the arm lashes out straight
 	rig.set_animation_pose(pose)
 
 ## Picks a random limb the target still has and rakes at it.

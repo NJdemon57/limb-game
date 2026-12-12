@@ -36,6 +36,7 @@ var _held_visual: Node3D
 var _held_visual_key := ""
 var _attack_cd := 0.0
 var _swing_t := 0.0
+var _running := false
 
 func _ready() -> void:
 	collision_layer = BodyRig.LAYER_CHARACTERS
@@ -181,7 +182,9 @@ func _move(delta: float) -> void:
 	if dir.length() > 1.0: dir = dir.normalized()
 	# on one leg: quick hops that cost breath; out of breath, slow free hops (wait 3x longer)
 	var hop_wait := HOP_WAIT_FRESH if stamina.can_use() else HOP_WAIT_TIRED
-	var horiz := mover.step(self, delta, mode, dir, Input.is_action_just_pressed("jump"), anim.phase, _run_mult(mode, dir, delta), hop_wait)
+	var run_mult := _run_mult(mode, dir, delta)
+	_running = run_mult > 1.0
+	var horiz := mover.step(self, delta, mode, dir, Input.is_action_just_pressed("jump"), anim.phase, run_mult, hop_wait)
 	if mode == Locomotion.Mode.HOP and mover.hopped and stamina.can_use():
 		stamina.spend(Stamina.HOP_COST)
 	stamina.tick(delta)
@@ -198,16 +201,26 @@ func _move(delta: float) -> void:
 		_set_capsule(0.3, 0.6)
 	var has := {}
 	for l in LimbBody.LIMBS: has[l] = body.has_limb(l)
-	var pose := anim.update(delta, mode, horiz.length(), is_on_floor(), has, rig.hip_height())
+	var pose := anim.update(delta, mode, horiz.length(), is_on_floor(), has, rig.hip_height(), _running)
 	var arm := "arm_r" if has.arm_r else "arm_l"
+	var elbow := "elbow_r" if arm == "arm_r" else "elbow_l"
+	var inward := -1.0 if arm == "arm_r" else 1.0
 	var upright := mode <= Locomotion.Mode.HOP
 	if _swing_t > 0.0:
 		if pose.has(arm):
-			# in first person the arm is already up, so the swing thrusts it higher and across
-			pose[arm] = Vector3(2.9, 0, 0) if not upright else Vector3(2.0, 0, 0.3 if arm == "arm_r" else -0.3) if _fp_active() else Vector3(1.5, 0, 0)
+			# strike: the arm swings up and the elbow straightens into the blow
+			if not upright:
+				pose[arm] = Vector3(2.9, 0, 0)
+			elif _fp_active():
+				pose[arm] = Vector3(1.9, 0, -0.3 * inward)  # already up: thrust higher and across
+			else:
+				pose[arm] = Vector3(1.5, 0, 0)
+			pose[elbow] = Vector3(0.15, 0, 0)
 	elif _fp_active() and upright and pose.has(arm) and has[arm]:
-		# hold the working arm out in front, so it shows at the lower side of the view
-		pose[arm] = Vector3(1.6, 0, -0.05 if arm == "arm_r" else 0.05)
+		# hold the working arm like a real one: upper arm down-forward, forearm pointing ahead,
+		# so the hand shows at the lower side of the view
+		pose[arm] = Vector3(1.4, 0, 0.05 * inward)
+		pose[elbow] = Vector3(0.4, 0, 0)
 	rig.set_animation_pose(pose)
 	if _fp_active():
 		_cam_pivot.global_position = _eye_position()  # no lag, or the eyes would trail into the body
