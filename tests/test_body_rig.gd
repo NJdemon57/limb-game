@@ -220,3 +220,22 @@ func test_tiny_piece_removed() -> void:
 	BodyRig.carve_debris(vp, vp.from_grid(Vector3(0, 0, -1)), Vector3(0, 0, 1), Wound.Kind.BITE)
 	assert_true(rb.is_queued_for_deletion(), "dust is removed")
 	assert_eq(BodyRig.spawn_piece(holder, VoxelGrid.new(Vector3i(1, 1, 3)), Transform3D(), "arm_l", Color.WHITE, holder), null)
+
+func test_ragdoll_part_cut_to_nothing() -> void:
+	_floor()
+	var p := _make()
+	p[0].kill()
+	await frames(10)
+	var arm: RigidBody3D = _limb_debris("arm_l")[0]
+	var vp := _part_of(arm)
+	# carve every cell away
+	var all := []
+	for x in vp.grid.size.x:
+		for y in vp.grid.size.y:
+			for z in vp.grid.size.z:
+				all.append(Vector3i(x, y, z))
+	vp.grid.carve(all.slice(0, all.size() - 2))
+	BodyRig.carve_debris(vp, vp.from_grid(Vector3(0, 13.5, -1)), vp.global_basis * Vector3(0, 0, 1), Wound.Kind.SWORD)
+	await frames(30)
+	assert_false(is_instance_valid(arm), "freed")
+	assert_true(_limb_debris("torso").size() == 1, "rest of the corpse is fine")
