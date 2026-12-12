@@ -21,6 +21,8 @@ var _pitch := -0.2
 var _hop_timer := 0.0
 var _held_visual: Node3D
 var _held_visual_key := ""
+var _attack_cd := 0.0
+var _swing_t := 0.0
 
 func _ready() -> void:
 	collision_layer = BodyRig.LAYER_CHARACTERS
@@ -92,6 +94,8 @@ func _physics_process(delta: float) -> void:
 	if Input.is_action_just_pressed("drop"):
 		var it := hands.drop()
 		if it: _spawn_dropped(it)
+	_attack_cd -= delta
+	_swing_t -= delta
 	if Input.is_action_just_pressed("attack"):
 		_attack()
 	_move(delta)
@@ -150,7 +154,12 @@ func _move(delta: float) -> void:
 		_set_capsule(0.3, 0.6)
 	var has := {}
 	for l in LimbBody.LIMBS: has[l] = body.has_limb(l)
-	rig.set_animation_pose(anim.update(delta, mode, horiz.length(), is_on_floor(), has, rig.hip_height()))
+	var pose := anim.update(delta, mode, horiz.length(), is_on_floor(), has, rig.hip_height())
+	if _swing_t > 0.0:
+		var arm := "arm_r" if has.arm_r else "arm_l"
+		if pose.has(arm):
+			pose[arm] = Vector3(2.9 if mode >= Locomotion.Mode.CRAWL else 1.5, 0, 0)
+	rig.set_animation_pose(pose)
 	var cam_h := 1.5 if mode <= Locomotion.Mode.HOP else 0.7
 	_follow_camera(global_position + Vector3(0, cam_h, 0), delta)
 
@@ -173,7 +182,31 @@ func _ragdoll_torso_pos() -> Vector3:
 	return global_position
 
 func _attack() -> void:
-	pass # wired up in combat task
+	if _attack_cd > 0.0:
+		return
+	# aim where the crosshair points, then strike from the chest toward that point
+	var from := _cam.global_position
+	var fwd := -_cam.global_basis.z
+	var q := PhysicsRayQueryParameters3D.create(from, from + fwd * 60.0, Attack.MASK)
+	q.collide_with_areas = true
+	var aim := from + fwd * 60.0
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	if hit and not (hit.collider is Area3D and hit.collider.get_meta("owner_body") == body):
+		aim = hit.position
+	var chest := global_position + Vector3(0, 1.3 if body.leg_count() > 0 else 0.35, 0)
+	var dir := (aim - chest).normalized()
+	rig.rotation.y = atan2(-dir.x, -dir.z)
+	var item := hands.held.id if hands.held else ""
+	_attack_cd = 0.6 if item == "bow" else 0.4
+	_swing_t = 0.25
+	match item:
+		"bow": Arrow.fire(self, chest + dir * 0.5, dir, body)
+		"stick": Attack.melee(self, chest, dir, 2.2, 25.0, body)
+		_:
+			if body.arm_count() > 0:
+				Attack.melee(self, chest, dir, 1.7, 10.0, body)
+			else:
+				Attack.melee(self, chest, dir, 1.0, 8.0, body)  # headbutt
 
 func _try_pickup() -> void:
 	var best: Pickup
