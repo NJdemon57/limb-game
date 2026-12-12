@@ -11,11 +11,10 @@ const HOP_FORWARD := 1.27  # hop forward speed as a share of the profile speed
 var hop_timer := 0.0
 var hopped := false  # true on the step a forward hop (or a jump-hop) took off
 
-const FAST_HOP := 0.5  # fast hops wait half as long between hops
 
 ## dir: desired horizontal direction (length 0..1). Returns the horizontal velocity used.
-## fast_hop: on one leg, wait half as long between hops (the player pays stamina for it).
-func step(cb: CharacterBody3D, delta: float, mode: int, dir: Vector3, jump: bool, anim_phase: float, speed_mult := 1.0, fast_hop := false) -> Vector3:
+## hop_wait: scales the wait between hops on one leg (player: 0.5 with stamina, 3 when out of breath).
+func step(cb: CharacterBody3D, delta: float, mode: int, dir: Vector3, jump: bool, anim_phase: float, speed_mult := 1.0, hop_wait := 1.0) -> Vector3:
 	hopped = false
 	var prof := Locomotion.profile(mode)
 	var speed: float = prof.speed * speed_mult
@@ -33,15 +32,15 @@ func step(cb: CharacterBody3D, delta: float, mode: int, dir: Vector3, jump: bool
 				horiz = horiz.move_toward(Vector3.ZERO, 25.0 * delta)
 				# each hop varies a little in height and length so it doesn't feel mechanical
 				var vary := randf_range(0.88, 1.12)
-				if jump:
+				if jump and hop_timer <= 0.0:  # a big hop waits for the same recovery as any hop
 					cb.velocity.y = prof.jump_velocity
 					horiz = dir * speed * 1.1 * vary
-					hop_timer = prof.hop_interval * (FAST_HOP if fast_hop else 1.0)
+					hop_timer = prof.hop_interval * hop_wait
 					hopped = true
 				elif dir.length() > 0.1 and hop_timer <= 0.0:
 					cb.velocity.y = HOP_UP * vary
 					horiz = dir * speed * HOP_FORWARD * vary
-					hop_timer = prof.hop_interval * randf_range(0.85, 1.15) * (FAST_HOP if fast_hop else 1.0)
+					hop_timer = prof.hop_interval * randf_range(0.85, 1.15) * hop_wait
 					hopped = true
 		_:
 			# crawling surges with each arm pull; wriggling is a slow steady squirm

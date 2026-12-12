@@ -6,6 +6,8 @@ const MOUSE_SENS := 0.003
 ## Running speed by movement mode: two legs 5 -> 8 m/s, crawling x1.5. Hopping has its own
 ## fast hops (paid per hop) and wriggling can't run.
 const RUN_MULT := {Locomotion.Mode.WALK: 1.6, Locomotion.Mode.CRAWL: 1.5}
+const HOP_WAIT_FRESH := 0.5  # one-leg hops wait half as long while there is stamina
+const HOP_WAIT_TIRED := 3.0  # and three times as long when out of breath
 
 var body := LimbBody.new()
 var hands := Hands.new(body)
@@ -125,9 +127,11 @@ func _move(delta: float) -> void:
 	var dir := (Basis(Vector3.UP, _yaw) * Vector3(input.x, 0, input.y))
 	dir.y = 0
 	if dir.length() > 1.0: dir = dir.normalized()
-	var horiz := mover.step(self, delta, mode, dir, Input.is_action_just_pressed("jump"), anim.phase, _run_mult(mode, dir, delta), mode == Locomotion.Mode.HOP and stamina.can_use())
+	# on one leg: quick hops that cost breath; out of breath, slow free hops (wait 3x longer)
+	var hop_wait := HOP_WAIT_FRESH if stamina.can_use() else HOP_WAIT_TIRED
+	var horiz := mover.step(self, delta, mode, dir, Input.is_action_just_pressed("jump"), anim.phase, _run_mult(mode, dir, delta), hop_wait)
 	if mode == Locomotion.Mode.HOP and mover.hopped and stamina.can_use():
-		stamina.spend(Stamina.HOP_COST)  # fast hops on one leg cost breath; out of breath you hop slowly for free
+		stamina.spend(Stamina.HOP_COST)
 	stamina.tick(delta)
 	# face movement direction
 	if horiz.length() > 0.2:

@@ -350,9 +350,9 @@ func test_one_leg_hops_cost_stamina() -> void:
 	Input.action_press("move_forward")
 	var paid := 0
 	var last := player.stamina.value
+	var hop_frames: Array[int] = []   # take-off frames while out of breath
 	var exhausted_at := -1
-	var hops_after := 0
-	for i in 60 * 9:
+	for i in 60 * 7:
 		await tree.physics_frame
 		var v := player.stamina.value
 		if v < last - 1.0 and exhausted_at < 0:
@@ -360,12 +360,15 @@ func test_one_leg_hops_cost_stamina() -> void:
 		last = v
 		if exhausted_at < 0 and player.stamina.exhausted:
 			exhausted_at = i
-		elif exhausted_at >= 0 and player.mover.hopped:
-			hops_after += 1
+		elif player.stamina.exhausted and player.mover.hopped:
+			hop_frames.append(i)
 	Input.action_release("move_forward")
 	assert_eq(paid, 8, "8 hops empty the stamina")
 	assert_true(exhausted_at > 0, "ran out")
-	assert_true(hops_after >= 3, "still hops slowly when out of breath: %d" % hops_after)
+	assert_true(hop_frames.size() >= 1, "still hops when out of breath")
+	for k in range(1, hop_frames.size()):
+		var gap := (hop_frames[k] - hop_frames[k - 1]) / 60.0
+		assert_true(gap > 1.2, "out of breath: %.2f s between hops (3x slower wait)" % gap)
 
 func test_reset_refills_stamina() -> void:
 	await _setup()
@@ -373,3 +376,16 @@ func test_reset_refills_stamina() -> void:
 	await _tap("reset")
 	await frames(2)
 	assert_near(player.stamina.value, Stamina.MAX)
+
+func test_tired_space_spam_is_slow_too() -> void:
+	await _setup()
+	await _tap("cut_leg_l"); await frames(20)
+	player.stamina.drain(200.0)
+	var takeoffs: Array[int] = []
+	for i in 60 * 2:
+		if i % 6 == 0: Input.action_press("jump")
+		elif i % 6 == 2: Input.action_release("jump")
+		await tree.physics_frame
+		if player.mover.hopped: takeoffs.append(i)
+	Input.action_release("jump")
+	assert_true(takeoffs.size() <= 2, "tapping Space can't beat the tired wait: %d hops in 2 s" % takeoffs.size())

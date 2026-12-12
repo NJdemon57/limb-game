@@ -24,7 +24,7 @@ The player can run for short bursts by spending stamina, shown on a bar. A playe
 | Running drain | 20 per second (about 5 s) |
 | Refill | starts 1 s after the last spend, 15 per second |
 | Out of breath | at 0; can't run or fast-hop again until back to 30 |
-| Hop interval when empty | today's 0.35 s, free, never stuck |
+| Hop interval when empty | 3× the normal wait (0.35 → 1.05 s), free, never stuck; Space can't skip it (user's change) |
 | Hop length | unchanged (stays as short as the user asked earlier) |
 
 - **The bar:** thin, at the bottom centre. It's hidden when full, shows while stamina is below full, and is orange when out of breath.
