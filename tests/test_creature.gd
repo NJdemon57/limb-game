@@ -114,6 +114,7 @@ func test_dormant_creature_wakes_when_hit() -> void:
 	assert_true(creature.dormant)
 	creature.rig.apply_wound("arm_l", creature.rig.voxel_part("arm_l").global_position, Vector3.FORWARD, Wound.Kind.BLUNT)
 	await frames(30)
+	Input.action_release("crouch")
 	assert_false(creature.dormant)
 
 func test_creature_has_triple_health() -> void:
@@ -127,3 +128,14 @@ func test_creature_survives_what_kills_a_player() -> void:
 	await _setup()
 	creature.body.damage("torso", 150.0)
 	assert_true(creature.body.alive)
+
+func test_crouching_sneaks_past_sleeping_creature() -> void:
+	await _setup(Vector3(0, 0.05, -5), true)
+	Input.action_press("crouch")
+	await frames(5)
+	player.global_position = Vector3(0, 0.05, -0.5)  # 4.5 m away: would wake it standing
+	await frames(30)
+	assert_true(creature.dormant, "still asleep")
+	player.global_position = Vector3(0, 0.05, -2.0)  # 3 m away: too close even crouched
+	await frames(30)
+	assert_false(creature.dormant)

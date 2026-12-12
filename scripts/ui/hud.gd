@@ -37,7 +37,7 @@ func _ready() -> void:
 	_status.position = Vector2(90, 0)
 	panel.add_child(_status)
 	var help := Label.new()
-	help.text = "WASD move · Shift run · Space jump · V first/third person · T reload · Mouse look (click to capture, Esc to release)\nLMB attack/shoot · E pick up · Q drop\nDebug: 1/2 cut left/right arm · 3/4 cut left/right leg · 5 cut head · K die · R reset"
+	help.text = "WASD move · Shift run · Space jump · C crouch · V first/third person · T reload · Mouse look (click to capture, Esc to release)\nLMB attack/shoot · E pick up · Q drop\nDebug: 1/2 cut left/right arm · 3/4 cut left/right leg · 5 cut head · K die · R reset"
 	help.add_theme_font_size_override("font_size", 13)
 	help.anchor_top = 1.0
 	help.anchor_bottom = 1.0
@@ -86,7 +86,8 @@ func _process(_d: float) -> void:
 			held = "Rifle %d/%d" % [target.hands.held.ammo, ItemData.RIFLE_MAG]
 			if target.reloading > 0.0:
 				held += " (reloading)"
-	_status.text = ("DEAD (press R)" if not b.alive else MODE_NAMES[b.locomotion_mode()]) + "\nHolding: " + held
+	var mode_name: String = "Crouching" if target.get("crouching") else MODE_NAMES[b.locomotion_mode()]
+	_status.text = ("DEAD (press R)" if not b.alive else mode_name) + "\nHolding: " + held
 
 ## Whole (light), wounded (redder the more voxels are lost), stump (orange) or gone (red).
 func limb_color(l: String) -> Color:

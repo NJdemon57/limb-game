@@ -16,11 +16,14 @@ var phase := 0.0
 var _t := 0.0
 var _pose := {}
 
-func update(delta: float, mode: int, horizontal_speed: float, on_floor: bool, has: Dictionary, hip := 0.8, running := false) -> Dictionary:
+func update(delta: float, mode: int, horizontal_speed: float, on_floor: bool, has: Dictionary, hip := 0.8, running := false, crouching := false) -> Dictionary:
 	_t += delta
 	var target := {}
 	match mode:
-		Locomotion.Mode.WALK: target = _walk(delta, horizontal_speed, on_floor, running)
+		Locomotion.Mode.WALK:
+			target = _walk(delta, horizontal_speed, on_floor, running)
+			if crouching and on_floor:
+				_crouch(target, hip)
 		Locomotion.Mode.HOP: target = _hop(delta, horizontal_speed, on_floor, has)
 		Locomotion.Mode.CRAWL: target = _crawl(delta, horizontal_speed, hip)
 		_: target = _wriggle(delta, horizontal_speed, hip)
@@ -75,6 +78,22 @@ func _walk(delta: float, speed: float, on_floor: bool, running: bool) -> Diction
 		p.arm_l = Vector3(0.3, 0, -0.5); p.arm_r = Vector3(0.3, 0, 0.5)
 		p.elbow_l = Vector3(0.6, 0, 0); p.elbow_r = Vector3(0.6, 0, 0)
 	return p
+
+## Deep squat over the walk cycle: thighs forward, knees bent hard, back hunched, so the
+## whole body fits a 1.25 m height. Steps stay small.
+func _crouch(p: Dictionary, hip: float) -> void:
+	var squat := 1.1  # thigh forward from vertical; the shin goes back the same amount
+	for side in ["l", "r"]:
+		var leg: Vector3 = p["leg_" + side]
+		p["leg_" + side] = Vector3(squat + leg.x * 0.4, 0, 0)
+		var knee: Vector3 = p["knee_" + side]
+		p["knee_" + side] = Vector3(-2.0 * squat + knee.x * 0.3, 0, 0)
+		p["arm_" + side] = Vector3(0.5 + p["arm_" + side].x * 0.4, 0, p["arm_" + side].z)
+		p["elbow_" + side] = Vector3(0.7, 0, 0)
+	p.torso = Vector3(-0.75 + _breath(), p.torso.y * 0.5, p.torso.z * 0.5)
+	p.head = Vector3(0.55, p.head.y, 0)
+	# hips drop to where the bent legs reach the ground
+	p.root_offset = Vector3(0, -(hip - hip * cos(squat)) + 0.02, 0)
 
 func _hop(delta: float, speed: float, on_floor: bool, has: Dictionary) -> Dictionary:
 	phase += delta * 6.0

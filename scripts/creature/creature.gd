@@ -76,7 +76,9 @@ func _physics_process(delta: float) -> void:
 	if dormant and _last_hp >= 0.0 and hp < _last_hp:
 		dormant = false
 	_last_hp = hp
-	if dormant and _target_alive() and global_position.distance_to(target.global_position) < WAKE_RADIUS:
+	# a crouching target sneaks closer before it notices
+	var wake := WAKE_RADIUS * (0.5 if _target_alive() and target.get("crouching") else 1.0)
+	if dormant and _target_alive() and global_position.distance_to(target.global_position) < wake:
 		dormant = false
 	if _target_alive() and not dormant:
 		to_target = target.global_position - global_position

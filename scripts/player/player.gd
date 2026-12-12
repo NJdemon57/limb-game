@@ -8,6 +8,9 @@ const MOUSE_SENS := 0.003
 const RUN_MULT := {Locomotion.Mode.WALK: 1.4, Locomotion.Mode.CRAWL: 1.5}
 const HOP_WAIT_FRESH := 0.5  # one-leg hops wait half as long while there is stamina
 const HOP_WAIT_TIRED := 3.0  # and three times as long when out of breath
+const CROUCH_MULT := 0.5      # crouched walking: 2.5 m/s
+const CROUCH_HEIGHT := 1.25
+const STAND_HEIGHT := 1.8
 const PITCH_MIN_THIRD := -1.2
 const PITCH_MIN_FIRST := -1.45  # in first person you can look down at your own feet
 const PITCH_MAX := 0.6
@@ -32,6 +35,8 @@ var stamina := Stamina.new()
 var spawn_point := Vector3.ZERO
 ## First-person view (V). Uses the real body: own arm and feet show, head is shadow-only.
 var first_person := false
+## Holding C (Ctrl outside the browser) on two legs: slow, low, quiet.
+var crouching := false
 
 var _shape: CollisionShape3D
 var _capsule: CapsuleShape3D
@@ -94,6 +99,22 @@ func _ready() -> void:
 	body.died.connect(_on_died)
 	spawn_point = global_position
 	_cam_pivot.global_position = global_position + Vector3(0, 1.5, 0)
+	_bind_ctrl_crouch()
+
+## Ctrl crouches too, except in the browser, where Ctrl+W would close the tab.
+static func _bind_ctrl_crouch() -> void:
+	if OS.has_feature("web") or not InputMap.has_action("crouch"):
+		return
+	for e in InputMap.action_get_events("crouch"):
+		if e is InputEventKey and e.physical_keycode == KEY_CTRL:
+			return
+	var ctrl := InputEventKey.new()
+	ctrl.physical_keycode = KEY_CTRL
+	InputMap.action_add_event("crouch", ctrl)
+
+## Something above the crouched body that standing up would hit.
+func _room_to_stand() -> bool:
+	return not test_move(global_transform, Vector3.UP * (STAND_HEIGHT - CROUCH_HEIGHT))
 
 func _set_capsule(radius: float, height: float) -> void:
 	_capsule.radius = radius
@@ -211,7 +232,11 @@ func _move(delta: float) -> void:
 	if dir.length() > 1.0: dir = dir.normalized()
 	# on one leg: quick hops that cost breath; out of breath, slow free hops (wait 3x longer)
 	var hop_wait := HOP_WAIT_FRESH if stamina.can_use() else HOP_WAIT_TIRED
-	var run_mult := _run_mult(mode, dir, delta)
+	if Input.is_action_pressed("crouch") and mode == Locomotion.Mode.WALK:
+		crouching = true
+	elif crouching and (mode != Locomotion.Mode.WALK or _room_to_stand()):
+		crouching = false
+	var run_mult := CROUCH_MULT if crouching else _run_mult(mode, dir, delta)
 	_running = run_mult > 1.0
 	var horiz := mover.step(self, delta, mode, dir, Input.is_action_just_pressed("jump"), anim.phase, run_mult, hop_wait)
 	if mode == Locomotion.Mode.HOP and mover.hopped and stamina.can_use():
@@ -224,13 +249,15 @@ func _move(delta: float) -> void:
 		var target_yaw := atan2(-horiz.x, -horiz.z)
 		rig.rotation.y = lerp_angle(rig.rotation.y, target_yaw, 1.0 - exp(-10.0 * delta))
 	# body shape and camera height follow posture
-	if mode == Locomotion.Mode.WALK or mode == Locomotion.Mode.HOP:
-		_set_capsule(0.35, 1.8)
+	if crouching:
+		_set_capsule(0.35, CROUCH_HEIGHT)
+	elif mode == Locomotion.Mode.WALK or mode == Locomotion.Mode.HOP:
+		_set_capsule(0.35, STAND_HEIGHT)
 	else:
 		_set_capsule(0.3, 0.6)
 	var has := {}
 	for l in LimbBody.LIMBS: has[l] = body.has_limb(l)
-	var pose := anim.update(delta, mode, horiz.length(), is_on_floor(), has, rig.hip_height(), _running)
+	var pose := anim.update(delta, mode, horiz.length(), is_on_floor(), has, rig.hip_height(), _running, crouching)
 	var arm := "arm_r" if has.arm_r else "arm_l"
 	var elbow := "elbow_r" if arm == "arm_r" else "elbow_l"
 	var inward := -1.0 if arm == "arm_r" else 1.0
@@ -259,7 +286,7 @@ func _move(delta: float) -> void:
 	if _fp_active():
 		_cam_pivot.global_position = _eye_position()  # no lag, or the eyes would trail into the body
 	else:
-		var cam_h := 1.5 if upright else 0.7
+		var cam_h := (1.0 if crouching else 1.5) if upright else 0.7
 		_follow_camera(global_position + Vector3(0, cam_h, 0), delta)
 
 func _follow_camera(target: Vector3, delta: float) -> void:
@@ -439,6 +466,7 @@ func reset_player() -> void:
 	hands.drop()  # the level reset puts every item back at its start
 	body.reset()
 	stamina.reset()
+	crouching = false
 	rig.build(body)
 	rig.rotation = Vector3.ZERO
 	anim = ProceduralAnim.new()
