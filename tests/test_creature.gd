@@ -3,7 +3,7 @@ extends TestCase
 var player: Player
 var creature: Creature
 
-func _setup(creature_pos := Vector3(0, 0.05, -4)) -> void:
+func _setup(creature_pos := Vector3(0, 0.05, -4), dormant := false) -> void:
 	var world := Node3D.new()
 	add_node(world)
 	RoomBuilder.build(world)
@@ -13,6 +13,7 @@ func _setup(creature_pos := Vector3(0, 0.05, -4)) -> void:
 	creature = Creature.new()
 	creature.position = creature_pos
 	creature.target = player
+	creature.dormant = dormant
 	world.add_child(creature)
 	await frames(10)
 
@@ -96,3 +97,20 @@ func test_main_spawns_creature_hunting_player() -> void:
 	await frames(2)
 	assert_true(main.creature != null)
 	assert_true(main.creature.target == main.player)
+
+func test_dormant_creature_waits_until_player_close() -> void:
+	await _setup(Vector3(0, 0.05, -5), true)
+	var p0 := creature.global_position
+	await frames(60)
+	assert_true(creature.global_position.distance_to(p0) < 0.1, "stayed asleep")
+	player.global_position = Vector3(0, 0.05, -0.5)
+	await frames(60)
+	assert_false(creature.dormant)
+	assert_true(creature.global_position.distance_to(p0) > 1.0, "woke and chased")
+
+func test_dormant_creature_wakes_when_hit() -> void:
+	await _setup(Vector3(0, 0.05, -5), true)
+	assert_true(creature.dormant)
+	creature.body.damage("arm_l", 5)
+	await frames(30)
+	assert_false(creature.dormant)

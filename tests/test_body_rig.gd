@@ -81,3 +81,23 @@ func test_pose_rotates_part() -> void:
 	var p := _make()
 	p[1].set_animation_pose({"leg_l": Vector3(0.5, 0, 0), "root_offset": Vector3(0, -0.2, 0)})
 	assert_near(p[1].part("leg_l").rotation.x, 0.5)
+
+func _floor() -> void:
+	var f := StaticBody3D.new()
+	var cs := CollisionShape3D.new(); var b := BoxShape3D.new(); b.size = Vector3(30, 1, 30); cs.shape = b
+	f.add_child(cs)
+	add_node(f)
+	f.global_position = Vector3(0, -0.5, 0)
+
+func test_full_ragdoll_collapses_on_floor() -> void:
+	for attempt in 8:  # random fall direction: must never stay standing (torso at 1.15 when standing; slumped sitting is fine)
+		_floor()
+		var p := _make()
+		await frames(2)
+		if attempt % 2 == 0: p[0].kill()
+		else: p[0].damage("head", 999)  # beheaded: the case seen standing in the web build
+		await frames(150)
+		var torso: RigidBody3D = _debris("RigidBody3D").filter(func(b): return b.get_meta("limb") == "torso")[0]
+		assert_true(torso.global_position.y < 0.8, "attempt %d: torso still at %f" % [attempt, torso.global_position.y])
+		cleanup()
+		await frames(2)

@@ -149,3 +149,20 @@ func test_attack_has_cooldown() -> void:
 	await _tap("attack")
 	await _tap("attack")
 	assert_near(_total_hp(b), 300.0)
+
+func _torso_y() -> float:
+	for d in tree.get_nodes_in_group("debris"):
+		if d is RigidBody3D and d.get_meta("limb") == "torso": return d.global_position.y
+	return -1.0
+
+func test_beheaded_player_collapses() -> void:
+	await _setup()
+	await _tap("cut_head")
+	await frames(150)
+	assert_true(_torso_y() < 0.8 and _torso_y() > -0.5, "torso at %f" % _torso_y())
+
+func test_killed_player_collapses() -> void:
+	await _setup()
+	await _tap("kill")
+	await frames(150)
+	assert_true(_torso_y() < 0.8 and _torso_y() > -0.5, "torso at %f" % _torso_y())

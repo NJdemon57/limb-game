@@ -227,8 +227,14 @@ func go_ragdoll() -> Array[RigidBody3D]:
 		j.set_param(ConeTwistJoint3D.PARAM_SOFTNESS, 0.8)
 		j.node_a = j.get_path_to(torso_rb)
 		j.node_b = j.get_path_to(rb)
-	# small random shove so bodies don't fall perfectly straight
-	torso_rb.apply_central_impulse(Vector3(randf_range(-1, 1), 0, randf_range(-1, 1)))
+	# Make it collapse: topple the upper body one way and kick the feet out the other,
+	# otherwise a body with both legs balances on its flat feet like a statue.
+	var fall_dir := Vector3.FORWARD.rotated(Vector3.UP, randf() * TAU)
+	torso_rb.apply_impulse(fall_dir * 2.5, Vector3(0, 0.5, 0))
+	for rb in out:
+		var l: String = rb.get_meta("limb")
+		if l.begins_with("leg"):
+			rb.apply_impulse(-fall_dir * 0.9, Vector3(0, -0.35, 0))
 	_root.queue_free()
 	_parts.clear()
 	return out

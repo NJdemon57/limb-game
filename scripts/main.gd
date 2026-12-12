@@ -17,8 +17,9 @@ func _ready() -> void:
 	if spawn_creature:
 		creature = Creature.new()
 		creature.name = "Creature"
-		creature.position = Vector3(-7, 0.05, -7)
+		creature.position = Vector3(-6, 0.05, -7)
 		creature.target = player
+		creature.dormant = true
 		add_child(creature)
 	hud = Hud.new()
 	hud.target = player

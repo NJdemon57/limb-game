@@ -9,17 +9,21 @@ const ATTACK_DAMAGE := 15.0
 const ATTACK_COOLDOWN := 1.2
 const SPEED_MULT := 0.9
 const HUNCH := -0.4
+const WAKE_RADIUS := 7.0
 
 var body := LimbBody.new()
 var rig: BodyRig
 var anim := ProceduralAnim.new()
 var mover := LimbMover.new()
 var target: Node3D
+## Asleep creatures stand still until the target comes within WAKE_RADIUS or they get hurt.
+var dormant := false
 
 var _shape: CollisionShape3D
 var _capsule: CapsuleShape3D
 var _cd := 0.6
 var _swing_t := 0.0
+var _last_hp := -1.0
 
 func _ready() -> void:
 	collision_layer = BodyRig.LAYER_CHARACTERS
@@ -62,7 +66,14 @@ func _physics_process(delta: float) -> void:
 	var mode := body.locomotion_mode()
 	var dir := Vector3.ZERO
 	var to_target := Vector3.ZERO
-	if _target_alive():
+	var hp := 0.0
+	for l in LimbBody.LIMBS: hp += body.hp(l)
+	if dormant and _last_hp >= 0.0 and hp < _last_hp:
+		dormant = false
+	_last_hp = hp
+	if dormant and _target_alive() and global_position.distance_to(target.global_position) < WAKE_RADIUS:
+		dormant = false
+	if _target_alive() and not dormant:
 		to_target = target.global_position - global_position
 		to_target.y = 0
 		if to_target.length() > ATTACK_RANGE * 0.8:
