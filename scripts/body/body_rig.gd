@@ -171,6 +171,26 @@ func lower_voxel_part(l: String) -> VoxelPart:
 func segment_length(l: String, lower_seg: bool) -> float:
 	return _seg_len[l][1 if lower_seg else 0] if _seg_len.has(l) else 0.0
 
+## Pose that puts an arm's hand on `target` (world): {"limb": shoulder rotation, "joint": elbow
+## rotation}, for set_animation_pose (keys arm_x / elbow_x). Two-bone reach: the arm turns toward
+## the target, the elbow bends so the hand lands on it, elbow kept low. Out of reach: the arm
+## points straight at it. Uses the body's current torso placement.
+func reach(l: String, target: Vector3) -> Dictionary:
+	var up := part(l)
+	var lp := lower(l)
+	if up == null or lp == null:
+		return {"limb": Vector3.ZERO, "joint": Vector3.ZERO}
+	var v := (up.get_parent() as Node3D).global_basis.orthonormalized().inverse() * (target - up.global_position)
+	var l1 := lp.position.length()
+	var l2 := segment_length(l, true)
+	var d := clampf(v.length(), absf(l1 - l2) + 0.001, l1 + l2 - 0.0001)
+	var bend := PI - acos(clampf((l1 * l1 + l2 * l2 - d * d) / (2.0 * l1 * l2), -1.0, 1.0))
+	bend = minf(bend, deg_to_rad(ELBOW_RANGE.y))
+	var alpha := acos(clampf((l1 * l1 + d * d - l2 * l2) / (2.0 * l1 * d), -1.0, 1.0))
+	var yaw := atan2(-v.x, -v.z)
+	var elevation := atan2(Vector2(v.x, v.z).length(), -v.y)  # 0 straight down, PI/2 level
+	return {"limb": Vector3(elevation - alpha, yaw, 0), "joint": Vector3(bend, 0, 0)}
+
 ## World position of the far end of an arm/leg: the hand or foot, or the stump's end.
 func hand_point(l: String) -> Vector3:
 	var lp := lower(l)

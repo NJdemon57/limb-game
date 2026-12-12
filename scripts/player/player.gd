@@ -19,8 +19,8 @@ const NECK_LEAN := Vector3(0, -0.12, -0.32)  # how far the eyes move when lookin
 const FOV := 70.0
 const BOOM := 3.2              # third-person camera distance
 const BOOM_SIDE := 0.45        # and how far right of the head
-const ADS_BOOM := 1.3          # over the shoulder while aiming
-const ADS_BOOM_SIDE := 0.6
+const ADS_BOOM := 1.9          # over the shoulder while aiming
+const ADS_BOOM_SIDE := 0.75
 
 var body := LimbBody.new()
 var hands := Hands.new(body)
@@ -286,12 +286,11 @@ func _move(delta: float) -> void:
 				pose[arm] = Vector3(1.5, 0, 0)
 			pose[elbow] = Vector3(0.15, 0, 0)
 	elif _fp_active() and gun.ads > 0.0 and pose.has(arm):
-		# aiming: the hand comes up onto the gun's grip under the eye (fitted to the
-		# body's proportions: hand within ~5 cm of the grip from looking down to up)
+		# aiming: the hand reaches up onto the gun's grip under the eye
 		var a := _ads()
-		var bend := clampf(0.8 - 1.7 * maxf(_pitch, 0.0) - 0.33 * minf(_pitch, 0.0), 0.1, 1.2)
-		pose[arm] = pose[arm].lerp(Vector3(PI / 2 + _pitch - 0.1, 0.8 * -inward, 0), a)
-		pose[elbow] = pose.get(elbow, Vector3.ZERO).lerp(Vector3(bend, 0, 0), a)
+		var r := rig.reach(arm, _ads_transform() * gun.data.grip)
+		pose[arm] = pose[arm].lerp(r.limb, a)
+		pose[elbow] = pose.get(elbow, Vector3.ZERO).lerp(r.joint, a)
 	elif gun.holding() and (gun.since_shot < 0.6 or gun.ads > 0.0) and upright and pose.has(arm) and not _fp_active():
 		# shouldering the rifle: arm straight out toward the aim, raised with the view
 		pose[arm] = Vector3(PI / 2 + _pitch, 0, 0.1 * inward)
@@ -455,10 +454,13 @@ func _place_held_visual() -> void:
 	if a <= 0.0:
 		_held_visual.transform = _held_rest
 		return
-	var cb := _cam.global_basis.orthonormalized()
-	var at := _cam.global_position + cb * (Vector3(0, 0, -gun.data.eye_relief) - gun.data.sight_rear)
 	var hip := (_held_visual.get_parent() as Node3D).global_transform * _held_rest
-	_held_visual.global_transform = hip.interpolate_with(Transform3D(cb, at), a)
+	_held_visual.global_transform = hip.interpolate_with(_ads_transform(), a)
+
+## Where the gun sits when fully aimed: along the view, rear notch `eye_relief` ahead of the eye.
+func _ads_transform() -> Transform3D:
+	var cb := _cam.global_basis.orthonormalized()
+	return Transform3D(cb, _cam.global_position + cb * (Vector3(0, 0, -gun.data.eye_relief) - gun.data.sight_rear))
 
 func reset_player() -> void:
 	# only this player's severed limbs and ragdoll; a creature's corpse stays where it fell

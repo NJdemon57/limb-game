@@ -36,7 +36,7 @@ func _ready() -> void:
 	_mesh = MeshInstance3D.new()
 	_mesh.top_level = true
 	var bm := BoxMesh.new()
-	bm.size = Vector3(0.07, 0.07, 0.16)
+	bm.size = Vector3(0.11, 0.11, 0.22)
 	_mesh.mesh = bm
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED

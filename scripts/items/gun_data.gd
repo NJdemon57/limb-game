@@ -26,8 +26,9 @@ var ads_time := 0.18           # s to bring the sights up
 var ads_spread := 0.2          # spread multiplier while aiming
 var ads_recoil := 0.6          # recoil multiplier while aiming
 var ads_move := 0.6            # walking speed multiplier while aiming
-var eye_relief := 0.2          # m from the eye to the rear sight while aiming
-# model: [size, position, material name] boxes; materials: "gun", "grip", "wood", "steel"
+var eye_relief := 0.25         # m from the eye to the rear sight while aiming
+# model: [size, position, material name] boxes; materials: "gun", "grip", "wood", "steel",
+# "glow" (sight dots that show in the dark)
 var parts: Array = []
 var muzzle := Vector3.ZERO     # where the flash appears
 var sight_rear := Vector3.ZERO # bottom of the rear notch
@@ -47,12 +48,15 @@ static func rifle() -> GunData:
 		[Vector3(0.06, 0.15, 0.07), Vector3(0, -0.11, -0.12), "gun"],    # magazine
 		[Vector3(0.05, 0.1, 0.05), Vector3(0, -0.08, 0.08), "grip"],     # pistol grip
 		[Vector3(0.06, 0.12, 0.24), Vector3(0, -0.02, 0.32), "wood"],    # stock
-		# rear sight: a base with two ears, the notch between them
-		[Vector3(0.05, 0.0275, 0.02), Vector3(0, 0.06375, 0.15), "gun"],
-		[Vector3(0.015, 0.025, 0.02), Vector3(0.0175, 0.09, 0.15), "gun"],
-		[Vector3(0.015, 0.025, 0.02), Vector3(-0.0175, 0.09, 0.15), "gun"],
-		# front post on the barrel
-		[Vector3(0.008, 0.04, 0.012), Vector3(0, 0.0575, -0.62), "gun"],
+		# rear sight: a base with two small ears, the notch between them, a glowing dot on each
+		[Vector3(0.04, 0.0275, 0.015), Vector3(0, 0.06375, 0.15), "gun"],
+		[Vector3(0.01, 0.016, 0.015), Vector3(0.0145, 0.0855, 0.15), "gun"],
+		[Vector3(0.01, 0.016, 0.015), Vector3(-0.0145, 0.0855, 0.15), "gun"],
+		[Vector3(0.005, 0.005, 0.003), Vector3(0.0145, 0.0855, 0.142), "glow"],
+		[Vector3(0.005, 0.005, 0.003), Vector3(-0.0145, 0.0855, 0.142), "glow"],
+		# front post on the barrel, a glowing dot on its tip: the aim point
+		[Vector3(0.006, 0.036, 0.01), Vector3(0, 0.0555, -0.62), "gun"],
+		[Vector3(0.007, 0.007, 0.007), Vector3(0, 0.0775, -0.62), "glow"],
 	]
 	g.muzzle = Vector3(0, 0.02, -0.66)
 	g.sight_rear = Vector3(0, 0.0775, 0.15)

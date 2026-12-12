@@ -54,7 +54,10 @@ static func make_visual(data: ItemData) -> Node3D:
 		metal.albedo_color = Color(0.13, 0.14, 0.15)
 		metal.metallic = 0.5
 		metal.roughness = 0.5
-		var mats := {"gun": metal, "grip": grip, "wood": wood, "steel": steel}
+		var glow := StandardMaterial3D.new()
+		glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		glow.albedo_color = Color(0.55, 1.0, 0.45)
+		var mats := {"gun": metal, "grip": grip, "wood": wood, "steel": steel, "glow": glow}
 		for pr in g.parts:
 			parts.append([pr[0], pr[1], mats.get(pr[2], metal)])
 		# marked points the Gun component and the aiming use

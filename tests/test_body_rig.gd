@@ -389,3 +389,37 @@ func test_knee_only_bends_backward_in_ragdoll() -> void:
 		await frames(1)
 	rel = (thigh.global_basis.inverse() * shin.global_basis).get_euler()
 	assert_true(rel.x < -0.8, "knee bends back: %f" % rel.x)
+
+## Applies a reach pose straight onto the pivots (as set_animation_pose would).
+func _apply_reach(rig: BodyRig, l: String, target: Vector3) -> void:
+	var r := rig.reach(l, target)
+	rig.part(l).rotation = r.limb
+	rig.lower(l).rotation = r.joint
+
+func test_reach_puts_the_hand_on_targets() -> void:
+	var p := _make()
+	var rig: BodyRig = p[1]
+	await frames(1)
+	var s := rig.part("arm_r").global_position
+	for off in [Vector3(0, 0, -0.4), Vector3(-0.3, 0.25, -0.3), Vector3(0.1, -0.2, -0.35), Vector3(-0.35, 0.4, -0.2), Vector3(0, 0.5, -0.1)]:
+		_apply_reach(rig, "arm_r", s + off)
+		var d := rig.hand_point("arm_r").distance_to(s + off)
+		assert_true(d < 0.02, "hand on %s: off by %f" % [off, d])
+
+func test_reach_bends_the_elbow_the_right_way() -> void:
+	var p := _make()
+	var rig: BodyRig = p[1]
+	await frames(1)
+	var r := rig.reach("arm_l", rig.part("arm_l").global_position + Vector3(0.1, 0.1, -0.3))
+	assert_true(r.joint.x > 0.3, "elbow bent: %s" % r.joint)
+	assert_true(r.joint.x <= deg_to_rad(BodyRig.ELBOW_RANGE.y), "within the elbow range")
+
+func test_reach_too_far_points_the_arm_straight_at_it() -> void:
+	var p := _make()
+	var rig: BodyRig = p[1]
+	await frames(1)
+	var s := rig.part("arm_r").global_position
+	var target := s + Vector3(0, 0, -3)
+	_apply_reach(rig, "arm_r", target)
+	var dir := (rig.hand_point("arm_r") - s).normalized()
+	assert_true(dir.dot(Vector3(0, 0, -1)) > 0.99, "arm straight toward it: %s" % dir)

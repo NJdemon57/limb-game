@@ -134,12 +134,13 @@ func test_sights_stay_lined_up_while_looking_around() -> void:
 
 func test_hand_stays_near_the_gun_when_aiming() -> void:
 	await _setup(true)
+	player.set_look(0.0, 0.3)
 	Input.action_press("aim")
 	await frames(30)
 	var grip: Vector3 = player.held_visual().get_node("Grip").global_position
 	var d := player.rig.hand_point("arm_r").distance_to(grip)
 	Input.action_release("aim")
-	assert_true(d < 0.1, "hand on the grip: %f" % d)
+	assert_true(d < 0.05, "hand on the grip: %f" % d)
 
 func test_crosshair_hides_when_aiming_in_first_person_only() -> void:
 	await _setup(true)
