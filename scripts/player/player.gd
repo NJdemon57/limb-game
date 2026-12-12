@@ -25,6 +25,9 @@ var _swing_t := 0.0
 func _ready() -> void:
 	collision_layer = BodyRig.LAYER_CHARACTERS
 	collision_mask = BodyRig.LAYER_WORLD | BodyRig.LAYER_CHARACTERS | BodyRig.LAYER_DEBRIS
+	# only the level is ground that carries you; items and body parts are not moving platforms
+	platform_floor_layers = BodyRig.LAYER_WORLD
+	platform_on_leave = CharacterBody3D.PLATFORM_ON_LEAVE_DO_NOTHING
 	floor_snap_length = 0.3
 	_capsule = CapsuleShape3D.new()
 	_shape = CollisionShape3D.new()

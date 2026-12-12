@@ -299,3 +299,14 @@ func test_knife_needs_three_cuts() -> void:
 	assert_eq(b.state("leg_r"), LimbBody.State.PRESENT)
 	player.strike(leg + Vector3(0, 0, 1.2), Vector3.FORWARD)
 	assert_eq(b.state("leg_r"), LimbBody.State.STUMP)
+
+func test_loose_objects_are_not_platforms() -> void:
+	# standing on a pushed item or severed limb must not carry the character along with it
+	await _setup()
+	assert_eq(player.platform_floor_layers, BodyRig.LAYER_WORLD)
+	assert_eq(player.platform_on_leave, CharacterBody3D.PLATFORM_ON_LEAVE_DO_NOTHING)
+	var c := Creature.new()
+	add_node(c)
+	await frames(1)
+	assert_eq(c.platform_floor_layers, BodyRig.LAYER_WORLD)
+	assert_eq(c.platform_on_leave, CharacterBody3D.PLATFORM_ON_LEAVE_DO_NOTHING)
