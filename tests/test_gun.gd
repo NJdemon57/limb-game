@@ -161,6 +161,8 @@ func test_third_person_aim_brings_the_camera_in() -> void:
 	var d1 := player.camera().global_position.distance_to(player.global_position)
 	Input.action_release("aim")
 	assert_true(d1 < d0 - 1.0, "over the shoulder: %f -> %f" % [d0, d1])
+	var half := (70.0 + GunData.by_id("rifle").ads_fov) / 2.0
+	assert_near(player.camera().fov, half, 1.0, "zooms half as much as through the sights")
 	assert_true(player.rig.part("arm_r").rotation.x > 1.2, "gun shouldered")
 
 func test_aiming_tightens_spread() -> void:

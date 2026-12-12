@@ -33,13 +33,22 @@ the code and helps the user learn Godot.
 - Small ledges up to 0.35 m are stepped up automatically (0.15 m crawling); only level
   geometry, never loose parts or items.
 - Weapons: fist, headbutt, stick, knife, sword, bow, automatic rifle (30 rounds, T reloads).
+- **Guns are data.** `GunData` (`scripts/items/gun_data.gd`) holds a gun's numbers and its
+  voxel-box model with marked points (muzzle, rear/front sight, grip). One `Gun` component
+  (`scripts/combat/gun.gd`) fires, reloads, recoils, spreads, flashes and aims every gun.
+  **To add a gun: add one entry in `GunData` (copy `rifle()`), give it an item spot in
+  `main.gd` if it should lie in the level. No new gun code.** Bullets come from the camera
+  through the crosshair; the flash shows at the model's muzzle. Hold RMB to aim down the sights:
+  first person lines the notch and post up on screen centre (crosshair hidden, zoom, slower
+  walk, less spread and recoil); third person goes over the shoulder. `BodyRig.reach()` puts the
+  hand on the grip (two-bone reach, reusable for a two-handed hold).
 - Melee swings are timed (`scripts/combat/swing.gd`): the blow lands at the strike moment, not
   on the click; slashes alternate sides. Hits make the struck part flinch from where it was hit
   (`HitReaction` springs in BodyRig), shove and briefly stagger the body (`Wound.FEEL` per weapon),
   and kick the player's camera. Dead bodies and loose pieces get a physical push.
 - Keys: WASD, Shift run, Space jump, C crouch (Ctrl too in desktop builds; never Ctrl in the
-  browser, Ctrl+W closes the tab), V first/third person, LMB attack, E pick up, Q drop,
-  T reload. Debug: 1–5 cut limbs, K die, R reset level.
+  browser, Ctrl+W closes the tab), V first/third person, LMB attack, RMB aim (guns), E pick up,
+  Q drop, T reload. Debug: 1–5 cut limbs, K die, R reset level.
 - Not now: multiplayer, bleeding effects.
 
 ## Tools and commands
@@ -67,7 +76,8 @@ the code and helps the user learn Godot.
 
 - `scripts/body/` — LimbBody (state), BodyRig (voxel parts, wounds, ragdoll), VoxelGrid,
   VoxelMesher, VoxelPart, ProceduralAnim, LimbMover (movement + step-up), Stamina.
-- `scripts/combat/` — Attack (hit rays), Wound (cut shapes), Arrow.
+- `scripts/combat/` — Attack (hit rays), Wound (cut shapes + hit feel), Arrow, Swing (melee
+  timing), Gun (shared gun logic). `scripts/items/` — ItemData, GunData, Hands, Pickup (models).
 - `scripts/player/player.gd`, `scripts/creature/creature.gd`, `scripts/items/`,
   `scripts/ui/hud.gd`, `scripts/world/room_builder.gd`, `scripts/main.gd` (test level).
 - `docs/specs/` designs, `docs/plans/` plans, `tests/` one file per area.
@@ -81,5 +91,6 @@ the code and helps the user learn Godot.
 - Colliders of carved parts keep their original box size.
 - Debug keys 1–5 cut whole limbs off at the joint.
 - Arrows stuck in a piece vanish when that piece is cut to dust.
-- The rifle is held in one hand (no two-handed pose).
+- The rifle is held in one hand (no two-handed pose); `BodyRig.reach()` could place the other hand.
+- While aiming in first person the muzzle flash hides behind the rear sight (only its light shows).
 - The GitHub repository is public; the user hasn't said whether to make it private.

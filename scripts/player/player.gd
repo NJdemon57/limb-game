@@ -154,7 +154,8 @@ func _apply_view() -> void:
 	var a := _ads()
 	_spring.spring_length = 0.0 if fp else lerpf(BOOM, ADS_BOOM, a)
 	_spring.position = Vector3.ZERO if fp else Vector3(lerpf(BOOM_SIDE, ADS_BOOM_SIDE, a), 0, 0)
-	_cam.fov = lerpf(FOV, gun.data.ads_fov, a) if gun.holding() else FOV
+	# third person zooms half as much: the body is in the picture too
+	_cam.fov = lerpf(FOV, gun.data.ads_fov, a * (1.0 if fp else 0.5)) if gun.holding() else FOV
 	var head := rig.voxel_part("head") if rig and fp else null
 	var want: MeshInstance3D = head.mesh_instance if head else null
 	if want == _hidden_head:
