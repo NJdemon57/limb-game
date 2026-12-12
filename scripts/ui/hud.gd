@@ -12,11 +12,16 @@ const WHOLE_COLOR := Color(0.85, 0.85, 0.85, 0.85)
 const WOUND_COLOR := Color(0.9, 0.6, 0.6, 0.85)
 const STUMP_COLOR := Color(1.0, 0.55, 0.1, 0.85)
 const GONE_COLOR := Color(0.8, 0.1, 0.1, 0.6)
+const STAMINA_COLOR := Color(0.85, 0.85, 0.8, 0.9)
+const EXHAUSTED_COLOR := Color(1.0, 0.55, 0.1, 0.9)
+const STAMINA_WIDTH := 240.0
 
 var target: Node   # anything with .body (LimbBody) and .hands (Hands)
 var _rects := {}
 var _status: Label
 var fps_label: Label
+var stamina_bar: ColorRect   # background; hidden while stamina is full
+var stamina_fill: ColorRect
 
 func _ready() -> void:
 	var panel := Control.new()
@@ -32,7 +37,7 @@ func _ready() -> void:
 	_status.position = Vector2(90, 0)
 	panel.add_child(_status)
 	var help := Label.new()
-	help.text = "WASD move · Space jump · Mouse look (click to capture, Esc to release)\nLMB attack/shoot · E pick up · Q drop\nDebug: 1/2 cut left/right arm · 3/4 cut left/right leg · 5 cut head · K die · R reset"
+	help.text = "WASD move · Shift run · Space jump · Mouse look (click to capture, Esc to release)\nLMB attack/shoot · E pick up · Q drop\nDebug: 1/2 cut left/right arm · 3/4 cut left/right leg · 5 cut head · K die · R reset"
 	help.add_theme_font_size_override("font_size", 13)
 	help.anchor_top = 1.0
 	help.anchor_bottom = 1.0
@@ -43,6 +48,21 @@ func _ready() -> void:
 	cross.text = "+"
 	cross.set_anchors_preset(Control.PRESET_CENTER)
 	add_child(cross)
+	stamina_bar = ColorRect.new()
+	stamina_bar.color = Color(0, 0, 0, 0.45)
+	stamina_bar.anchor_left = 0.5
+	stamina_bar.anchor_right = 0.5
+	stamina_bar.anchor_top = 1.0
+	stamina_bar.anchor_bottom = 1.0
+	stamina_bar.offset_left = -STAMINA_WIDTH / 2
+	stamina_bar.offset_right = STAMINA_WIDTH / 2
+	stamina_bar.offset_top = -96
+	stamina_bar.offset_bottom = -90
+	stamina_bar.visible = false
+	add_child(stamina_bar)
+	stamina_fill = ColorRect.new()
+	stamina_fill.size = Vector2(STAMINA_WIDTH, 6)
+	stamina_bar.add_child(stamina_fill)
 	fps_label = Label.new()
 	fps_label.text = "FPS --"
 	fps_label.anchor_left = 1.0
@@ -56,6 +76,7 @@ func _process(_d: float) -> void:
 	if target == null or not is_instance_valid(target):
 		return
 	var b: LimbBody = target.body
+	_update_stamina()
 	for l in _rects:
 		_rects[l].color = limb_color(l)
 	var held := "nothing"
@@ -77,3 +98,12 @@ func limb_color(l: String) -> Color:
 	if l in LimbBody.VITAL:
 		lost = maxf(lost, 1.0 - b.hp(l) / LimbBody.VITAL_HP[l])
 	return WHOLE_COLOR.lerp(WOUND_COLOR, clampf(lost * 3.0, 0.0, 1.0))
+
+func _update_stamina() -> void:
+	var st: Stamina = target.stamina if "stamina" in target else null
+	if st == null:
+		stamina_bar.visible = false
+		return
+	stamina_bar.visible = st.value < Stamina.MAX
+	stamina_fill.size = Vector2(STAMINA_WIDTH * st.value / Stamina.MAX, 6)
+	stamina_fill.color = EXHAUSTED_COLOR if st.exhausted else STAMINA_COLOR

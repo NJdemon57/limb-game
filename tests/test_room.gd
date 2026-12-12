@@ -44,3 +44,21 @@ func test_hud_wounded_tint() -> void:
 	rig.apply_wound("leg_l", rig.voxel_part("leg_l").global_position + Vector3(0, 0, -0.2), Vector3(0, 0, 1), Wound.Kind.SWORD)
 	var c: Color = ph[1].limb_color("leg_l")
 	assert_true(c.g < 0.85 and c.r > c.g, str(c))
+
+func test_stamina_bar_hidden_when_full() -> void:
+	var ph := await _hud_with_player()
+	assert_false(ph[1].stamina_bar.visible)
+
+func test_stamina_bar_shows_when_used() -> void:
+	var ph := await _hud_with_player()
+	ph[0].stamina.drain(40.0)
+	await frames(2)
+	assert_true(ph[1].stamina_bar.visible)
+	assert_near(ph[1].stamina_fill.size.x / ph[1].stamina_bar.size.x, 0.6, 0.05)
+	assert_true(ph[1].stamina_fill.color.is_equal_approx(Hud.STAMINA_COLOR))
+
+func test_stamina_bar_orange_when_exhausted() -> void:
+	var ph := await _hud_with_player()
+	ph[0].stamina.drain(200.0)
+	await frames(2)
+	assert_true(ph[1].stamina_fill.color.is_equal_approx(Hud.EXHAUSTED_COLOR))

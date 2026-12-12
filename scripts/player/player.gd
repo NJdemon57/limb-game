@@ -3,12 +3,16 @@ extends CharacterBody3D
 ## Third-person player whose movement and actions depend on which limbs it still has.
 
 const MOUSE_SENS := 0.003
+## Running speed by movement mode: two legs 5 -> 8 m/s, crawling x1.5. Hopping has its own
+## fast hops (paid per hop) and wriggling can't run.
+const RUN_MULT := {Locomotion.Mode.WALK: 1.6, Locomotion.Mode.CRAWL: 1.5}
 
 var body := LimbBody.new()
 var hands := Hands.new(body)
 var rig: BodyRig
 var anim := ProceduralAnim.new()
 var mover := LimbMover.new()
+var stamina := Stamina.new()
 var spawn_point := Vector3.ZERO
 
 var _shape: CollisionShape3D
@@ -106,13 +110,25 @@ func _debug_keys() -> void:
 	if Input.is_action_just_pressed("kill"):
 		body.kill()
 
+## Running (Shift): faster on two legs or crawling, while stamina lasts. Drains stamina.
+func _run_mult(mode: int, dir: Vector3, delta: float) -> float:
+	if not Input.is_action_pressed("sprint") or dir.length() < 0.1 or not stamina.can_use():
+		return 1.0
+	var mult: float = RUN_MULT.get(mode, 1.0)
+	if mult > 1.0:
+		stamina.drain(Stamina.RUN_DRAIN * delta)
+	return mult
+
 func _move(delta: float) -> void:
 	var mode := body.locomotion_mode()
 	var input := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
 	var dir := (Basis(Vector3.UP, _yaw) * Vector3(input.x, 0, input.y))
 	dir.y = 0
 	if dir.length() > 1.0: dir = dir.normalized()
-	var horiz := mover.step(self, delta, mode, dir, Input.is_action_just_pressed("jump"), anim.phase)
+	var horiz := mover.step(self, delta, mode, dir, Input.is_action_just_pressed("jump"), anim.phase, _run_mult(mode, dir, delta), mode == Locomotion.Mode.HOP and stamina.can_use())
+	if mode == Locomotion.Mode.HOP and mover.hopped and stamina.can_use():
+		stamina.spend(Stamina.HOP_COST)  # fast hops on one leg cost breath; out of breath you hop slowly for free
+	stamina.tick(delta)
 	# face movement direction
 	if horiz.length() > 0.2:
 		var target_yaw := atan2(-horiz.x, -horiz.z)
@@ -226,6 +242,7 @@ func reset_player() -> void:
 			d.queue_free()
 	hands.drop()  # the level reset puts every item back at its start
 	body.reset()
+	stamina.reset()
 	rig.build(body)
 	rig.rotation = Vector3.ZERO
 	anim = ProceduralAnim.new()
