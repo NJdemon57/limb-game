@@ -177,17 +177,75 @@ func test_reset_keeps_held_bow_in_world() -> void:
 	await _tap("reset")
 	await frames(5)
 	assert_true(main.find_pickup("bow") != null, "bow still exists after reset")
+	assert_eq(player.hands.held, null)
 
-func test_reset_leaves_creature_debris() -> void:
+
+func test_reset_returns_items_to_start() -> void:
+	await _setup()
+	var bow: Pickup = main.find_pickup("bow")
+	var start: Vector3 = bow.global_position
+	bow.global_position = Vector3(-6, 1, 6)
+	player.hands.pick_up(ItemData.stick())
+	main.find_pickup("stick").queue_free()
+	await frames(10)
+	await _tap("reset")
+	await frames(30)
+	var bows := tree.get_nodes_in_group("pickups").filter(func(p): return p.item.id == "bow" and not p.is_queued_for_deletion())
+	var sticks := tree.get_nodes_in_group("pickups").filter(func(p): return p.item.id == "stick" and not p.is_queued_for_deletion())
+	assert_eq(bows.size(), 1, "one bow")
+	assert_eq(sticks.size(), 1, "one stick")
+	var d: Vector3 = bows[0].global_position - start
+	d.y = 0
+	assert_true(d.length() < 0.5, "bow back at start, off by %f" % d.length())
+
+func test_reset_returns_creature() -> void:
+	main = load("res://scenes/main.tscn").instantiate()
+	add_node(main)
+	player = main.player
+	await frames(10)
+	var start: Vector3 = main.creature.global_position
+	main.creature.body.remove_limb("leg_l")
+	main.creature.global_position = Vector3(3, 0.05, 3)
+	main.creature.dormant = false
+	await frames(5)
+	await _tap("reset")
+	await frames(5)
+	var c: Creature = main.creature
+	assert_true(is_instance_valid(c) and c.body.alive)
+	for l in LimbBody.LIMBS: assert_true(c.rig.part(l) != null, l)
+	assert_true(c.dormant, "asleep again")
+	assert_true(c.global_position.distance_to(start) < 0.3, "back at start")
+	assert_eq(tree.get_nodes_in_group("debris").filter(func(n): return not n.is_queued_for_deletion()).size(), 0, "no leftover limbs")
+
+func test_reset_after_creature_died() -> void:
 	main = load("res://scenes/main.tscn").instantiate()
 	add_node(main)
 	player = main.player
 	await frames(10)
 	main.creature.body.kill()
 	await frames(5)
-	var owned := func(): return tree.get_nodes_in_group("debris").filter(func(n): return not n.is_queued_for_deletion() and n.get_meta("owner", main) == main.creature).size()
-	var before: int = owned.call()
-	assert_true(before >= 6, "creature ragdoll exists: %d" % before)
 	await _tap("reset")
 	await frames(5)
-	assert_eq(owned.call(), before, "creature ragdoll untouched by player reset")
+	assert_true(main.creature.body.alive)
+	assert_true(main.creature.rig.is_live_visible())
+
+func test_hops_are_short() -> void:
+	await _setup()
+	await _tap("cut_leg_l"); await frames(20)
+	Input.action_press("move_forward")
+	# measure the longest single hop: from take-off to landing
+	var longest := 0.0
+	var takeoff := Vector3.ZERO
+	var airborne := false
+	for i in 180:
+		await tree.physics_frame
+		if not player.is_on_floor() and not airborne:
+			airborne = true; takeoff = player.global_position
+		elif player.is_on_floor() and airborne:
+			airborne = false
+			var d := player.global_position - takeoff; d.y = 0
+			longest = maxf(longest, d.length())
+	Input.action_release("move_forward")
+	assert_true(longest > 0.3, "still hops forward: %f" % longest)
+	assert_true(longest < 1.45, "hop length %f m (was 1.75 before shortening)" % longest)
+	assert_true(longest > 0.8, "not too short: %f m" % longest)

@@ -6,7 +6,7 @@ enum Mode { WALK, HOP, CRAWL, WRIGGLE }
 
 const PROFILES := {
 	Mode.WALK:    {"speed": 5.0, "jump_velocity": 5.0, "hop_interval": 0.0,  "body_height": 1.0},
-	Mode.HOP:     {"speed": 2.6, "jump_velocity": 3.2, "hop_interval": 0.45, "body_height": 1.0},
+	Mode.HOP:     {"speed": 2.6, "jump_velocity": 3.2, "hop_interval": 0.35, "body_height": 1.0},
 	Mode.CRAWL:   {"speed": 1.2, "jump_velocity": 0.0, "hop_interval": 0.0,  "body_height": 0.35},
 	Mode.WRIGGLE: {"speed": 0.5, "jump_velocity": 0.0, "hop_interval": 0.0,  "body_height": 0.25},
 }

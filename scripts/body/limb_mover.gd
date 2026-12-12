@@ -5,6 +5,8 @@ extends RefCounted
 
 const GRAVITY := 14.0
 const PUSH := 0.8
+const HOP_UP := 2.3        # vertical speed of a hop (m/s)
+const HOP_FORWARD := 1.27  # hop forward speed as a share of the profile speed
 
 var hop_timer := 0.0
 
@@ -24,14 +26,16 @@ func step(cb: CharacterBody3D, delta: float, mode: int, dir: Vector3, jump: bool
 			if cb.is_on_floor():
 				hop_timer -= delta  # recovery between hops only counts on the ground
 				horiz = horiz.move_toward(Vector3.ZERO, 25.0 * delta)
+				# each hop varies a little in height and length so it doesn't feel mechanical
+				var vary := randf_range(0.88, 1.12)
 				if jump:
 					cb.velocity.y = prof.jump_velocity
-					horiz = dir * speed * 1.4
+					horiz = dir * speed * 1.1 * vary
 					hop_timer = prof.hop_interval
 				elif dir.length() > 0.1 and hop_timer <= 0.0:
-					cb.velocity.y = 2.6
-					horiz = dir * speed * 1.75
-					hop_timer = prof.hop_interval
+					cb.velocity.y = HOP_UP * vary
+					horiz = dir * speed * HOP_FORWARD * vary
+					hop_timer = prof.hop_interval * randf_range(0.85, 1.15)
 		_:
 			# crawling surges with each arm pull; wriggling is a slow steady squirm
 			var surge := 0.35 + 1.0 * absf(sin(anim_phase)) if mode == Locomotion.Mode.CRAWL else 1.0

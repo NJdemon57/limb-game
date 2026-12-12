@@ -1,5 +1,10 @@
 extends Node3D
 ## Test level: builds the room, spawns the player, a creature, items and HUD.
+## R resets the whole level: player, creature and items go back to where they started.
+
+const PLAYER_START := Vector3(0, 0.05, 4)
+const CREATURE_START := Vector3(-6, 0.05, -7)
+const ITEM_STARTS := {"bow": Vector3(2, 0.6, 2), "stick": Vector3(-2, 0.3, 2)}
 
 var player: Player
 var hud: Hud
@@ -10,20 +15,42 @@ func _ready() -> void:
 	RoomBuilder.build(self)
 	player = Player.new()
 	player.name = "Player"
-	player.position = Vector3(0, 0.05, 4)
+	player.position = PLAYER_START
 	add_child(player)
-	Pickup.spawn(self, ItemData.bow(), Vector3(2, 0.6, 2))
-	Pickup.spawn(self, ItemData.stick(), Vector3(-2, 0.3, 2))
-	if spawn_creature:
-		creature = Creature.new()
-		creature.name = "Creature"
-		creature.position = Vector3(-6, 0.05, -7)
-		creature.target = player
-		creature.dormant = true
-		add_child(creature)
+	_spawn_creature()
+	_spawn_items()
 	hud = Hud.new()
 	hud.target = player
 	add_child(hud)
+
+func _physics_process(_delta: float) -> void:
+	if Input.is_action_just_pressed("reset"):
+		reset_level()
+
+func reset_level() -> void:
+	for group in ["debris", "arrows", "pickups"]:
+		for n in get_tree().get_nodes_in_group(group):
+			n.remove_from_group(group)
+			n.queue_free()
+	player.reset_player()
+	if creature and is_instance_valid(creature):
+		creature.queue_free()
+	_spawn_creature()
+	_spawn_items()
+
+func _spawn_creature() -> void:
+	if not spawn_creature:
+		return
+	creature = Creature.new()
+	creature.name = "Creature"
+	creature.position = CREATURE_START
+	creature.target = player
+	creature.dormant = true
+	add_child(creature)
+
+func _spawn_items() -> void:
+	Pickup.spawn(self, ItemData.bow(), ITEM_STARTS.bow)
+	Pickup.spawn(self, ItemData.stick(), ITEM_STARTS.stick)
 
 func find_pickup(id: String) -> Pickup:
 	for p in get_tree().get_nodes_in_group("pickups"):

@@ -78,9 +78,6 @@ func _unhandled_input(event: InputEvent) -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 func _physics_process(delta: float) -> void:
-	if Input.is_action_just_pressed("reset"):
-		reset_player()
-		return
 	_cam_pivot.rotation = Vector3(_pitch, _yaw, 0)
 	if not body.alive:
 		velocity = Vector3.ZERO
@@ -207,9 +204,7 @@ func reset_player() -> void:
 	for d in get_tree().get_nodes_in_group("debris"):
 		if d.has_meta("owner") and d.get_meta("owner") == self:
 			d.queue_free()
-	var it := hands.drop()
-	if it:
-		_spawn_dropped(it)  # the item stays in the world instead of vanishing
+	hands.drop()  # the level reset puts every item back at its start
 	body.reset()
 	rig.build(body)
 	rig.rotation = Vector3.ZERO

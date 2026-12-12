@@ -12,6 +12,7 @@ var _life := 5.0
 static func fire(parent: Node, origin: Vector3, dir: Vector3, shooter_body: LimbBody) -> Arrow:
 	var a := Arrow.new()
 	a.shooter = shooter_body
+	a.add_to_group("arrows")
 	a.collision_layer = 0
 	a.collision_mask = 0          # movement is handled by our own ray sweep
 	a.gravity_scale = 0.4
