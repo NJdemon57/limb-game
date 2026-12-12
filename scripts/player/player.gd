@@ -49,7 +49,9 @@ var _pitch := -0.2
 var _held_visual: Node3D
 var _held_visual_key := ""
 var _attack_cd := 0.0
-var _swing_t := 0.0
+var _swing_t := 0.0  # bow/rifle draw pose timer
+var swing := Swing.new()  # the melee swing in progress
+var _swing_dir := 0.0  # sweep direction of the next slash (0: not yet chosen)
 var _running := false
 ## Rifle state: seconds left of a reload, current spread in degrees.
 var reloading := 0.0
@@ -215,7 +217,9 @@ func _physics_process(delta: float) -> void:
 		if Input.is_action_pressed("attack"):
 			_rifle_trigger()
 	elif Input.is_action_just_pressed("attack"):
-		_attack()
+		begin_attack()
+	if swing.advance(delta):
+		_land_swing()
 	_move(delta)
 	_update_held_visual()
 
@@ -273,7 +277,9 @@ func _move(delta: float) -> void:
 	var elbow := "elbow_r" if arm == "arm_r" else "elbow_l"
 	var inward := -1.0 if arm == "arm_r" else 1.0
 	var upright := mode <= Locomotion.Mode.HOP
-	if _swing_t > 0.0:
+	if swing.active():
+		swing.pose(pose, arm, elbow, _pitch if upright else 0.0, not upright)
+	elif _swing_t > 0.0:
 		if pose.has(arm):
 			# strike: the arm swings up and the elbow straightens into the blow
 			if not upright:
@@ -309,10 +315,35 @@ func _ragdoll_torso_pos() -> Vector3:
 			return d.global_position
 	return global_position
 
-func _attack() -> void:
-	if _attack_cd > 0.0:
+## Click: melee weapons start a swing (the blow lands at its strike moment); the bow shoots now.
+func begin_attack() -> void:
+	if _attack_cd > 0.0 or swing.active():
 		return
-	# aim where the crosshair points, then strike from the chest toward that point
+	var kind := attack_kind()
+	_attack_cd = ATTACKS[kind].cooldown
+	var aim := _aim_dir()
+	rig.rotation.y = atan2(-aim.x, -aim.z)
+	if Swing.has_profile(kind):
+		# slashes start on the working arm's outer side, then alternate
+		var outward := 1.0 if body.has_limb("arm_r") else -1.0
+		if _swing_dir == 0.0: _swing_dir = outward
+		swing.start(kind, _swing_dir)
+		_swing_dir = -_swing_dir
+		return
+	_swing_t = 0.25
+	strike(_chest(), aim)
+
+func _land_swing() -> void:
+	var aim := _aim_dir()
+	if not _fp_active():
+		rig.rotation.y = atan2(-aim.x, -aim.z)
+	strike(_chest(), aim)
+
+func _chest() -> Vector3:
+	return global_position + Vector3(0, 1.3 if body.leg_count() > 0 else 0.35, 0)
+
+## From the chest toward where the crosshair points right now.
+func _aim_dir() -> Vector3:
 	var from := _cam.global_position
 	var fwd := -_cam.global_basis.z
 	var q := PhysicsRayQueryParameters3D.create(from, from + fwd * 60.0, Attack.MASK)
@@ -321,12 +352,7 @@ func _attack() -> void:
 	var hit := get_world_3d().direct_space_state.intersect_ray(q)
 	if hit and not (hit.collider is Area3D and hit.collider.get_meta("owner_body") == body):
 		aim = hit.position
-	var chest := global_position + Vector3(0, 1.3 if body.leg_count() > 0 else 0.35, 0)
-	var dir := (aim - chest).normalized()
-	rig.rotation.y = atan2(-dir.x, -dir.z)
-	_attack_cd = ATTACKS[attack_kind()].cooldown
-	_swing_t = 0.25
-	strike(chest, dir)
+	return (aim - _chest()).normalized()
 
 ## What an attack does with each item (or bare-handed). Reach in m, cooldown in s,
 ## damage only counts against head and torso.
@@ -449,6 +475,10 @@ func _try_pickup() -> void:
 func _spawn_dropped(item: ItemData) -> void:
 	var fwd := rig.global_basis * Vector3.FORWARD
 	Pickup.spawn.call_deferred(get_parent(), item, global_position + fwd * 0.6 + Vector3(0, 1.0, 0))
+
+## The item model in the hand (null when empty-handed).
+func held_visual() -> Node3D:
+	return _held_visual
 
 func _update_held_visual() -> void:
 	# held in the hand: at the end of the working forearm

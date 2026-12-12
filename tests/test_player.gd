@@ -124,6 +124,7 @@ func test_player_punch_damages_target() -> void:
 	var b := _target_ahead(1.2)
 	await frames(2)
 	await _tap("attack")
+	await frames(12)  # the blow lands at the swing's strike moment
 	assert_near(_total_hp(b), 130.0 - 10.0)
 
 func test_stick_hits_harder() -> void:
@@ -132,6 +133,7 @@ func test_stick_hits_harder() -> void:
 	var b := _target_ahead(1.6)
 	await frames(2)
 	await _tap("attack")
+	await frames(12)  # the blow lands at the swing's strike moment
 	assert_near(_total_hp(b), 130.0 - 25.0)
 
 func test_bow_shoots_arrow() -> void:
@@ -153,6 +155,7 @@ func test_attack_has_cooldown() -> void:
 	await frames(2)
 	await _tap("attack")
 	await _tap("attack")
+	await frames(30)
 	assert_near(_total_hp(b), 120.0)
 
 func _torso_y() -> float:
