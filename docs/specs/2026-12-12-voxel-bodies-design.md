@@ -1,6 +1,6 @@
 # Voxel Bodies — Design
 
-Date: 2026-12-12 · Status: draft, awaiting approval
+Date: 2026-12-12 · Status: approved by the user (with sword and damageable dead bodies added)
 
 ## Intent
 
@@ -15,6 +15,8 @@ The goal is surprising, physical moments: a leg hanging by a few cubes, an arm c
 - **A limb works only while its end is attached.** If the hand or foot is cut off, the limb loses its function: a leg without a foot counts as a lost leg for movement (hopping), and an arm without a hand can't hold or use items. The stump stays on the body.
 - **Both the player and the creature** use the same voxel bodies.
 - **No bleeding effect yet.**
+- **A sword and a knife** lie in the room as items.
+- **Dead bodies stay damageable:** ragdolls of dead players and creatures, and severed pieces on the floor, can still be hit, carved and cut into smaller pieces.
 
 ## Goals
 
@@ -25,7 +27,8 @@ The goal is surprising, physical moments: a leg hanging by a few cubes, an arm c
 5. Hits are voxel-accurate: a ray or arrow passes through holes and hits the first real voxel behind them.
 6. The death ragdoll and severed pieces keep their carved shape.
 7. R (reset) restores full bodies.
-8. It stays fast: a hit (carve + connectivity + mesh rebuild) costs under 2 ms on this machine, and drawing a body costs about the same as today.
+8. Dead bodies (ragdoll parts) and severed pieces keep their grids and hitboxes and can still be carved and split.
+9. It stays fast: a hit (carve + connectivity + mesh rebuild) costs under 2 ms on this machine, and drawing a body costs about the same as today.
 
 ## Non-goals (this step)
 
@@ -82,6 +85,7 @@ A wound shape is defined in voxel units relative to the hit point and the attack
 | Weapon | Shape | Depth (voxels) | Hits to sever a player leg (5×5) |
 |---|---|---|---|
 | Knife (new item) | 1 slash, 5 long, 1 wide | 2 | ≈3 |
+| Sword (new item) | 1 slash, 9 long, 1 wide | 3 | ≈2 |
 | Creature claw | 3 parallel slashes, 2 apart, 4 long | 2 | ≈3 |
 | Creature bite (no arms) | small 2×2 hole | 2 | more |
 | Arrow | 1×1 hole | 5 (goes through an arm) | many (holes, rarely severs) |
@@ -121,9 +125,22 @@ The limb panel shows each part as one of:
 - stump (orange)
 - gone (red)
 
-### New item: knife
+### New items: knife and sword
 
-A one-handed knife, 0.3 m, and a pickup in the room so cutting can be tested. Attacks have the same reach and cooldown as the stick, with the knife wound.
+- **Knife:** one-handed, 0.3 m, reach 1.8 m, cooldown 0.35 s, knife wound.
+- **Sword:** one-handed, 0.9 m, reach 2.4 m, cooldown 0.6 s, sword wound.
+
+Both lie in the room as pickups and return to their start spots on R.
+
+### Dead bodies and severed pieces
+
+Every piece of debris (a severed limb, a carved-off chunk, a ragdoll part) is a RigidBody3D that keeps its VoxelGrid, its mesh and a box hitbox on the hitbox layer. The hitbox carries the same metadata as a live one, plus a link to its debris body.
+
+- **Carving:** `Attack.ray_limb` and arrows hit debris hitboxes exactly like live ones. Carving a debris piece runs the same carve and split.
+- **Ragdoll parts held by a joint:** the anchor is the joint side, so a dead arm cut at the elbow drops its forearm and keeps the upper arm on the body.
+- **Loose pieces:** the largest connected piece keeps the original body and the rest become new pieces.
+- **Clean-up:** pieces with fewer than 4 voxels are deleted instead of spawned, to avoid dust.
+- **Damage limits:** hitting a dead body applies no health damage and never changes the dead body's state.
 
 ### Performance
 
@@ -141,6 +158,8 @@ New tests:
 - "3 knife slashes across a player leg sever it"
 - "cutting off the foot leaves a stump and the player hops"
 - "an arrow through a claw hole passes through"
+- "a severed leg on the floor can be cut in two"
+- "a ragdoll arm cut at the elbow drops its forearm"
 - the speed limit
 
 Existing tests that use limb health (`test_limb_body`, `test_combat`, `test_creature`, `test_player`) are updated to the new rules.
