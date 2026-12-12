@@ -16,6 +16,18 @@ const SHAPES := {
 	Kind.BULLET: {"form": "hole", "width": 1, "depth": 6},
 }
 
+## How a hit feels, by kind: twitch = how hard the hit part flinches, knock = push on the
+## whole body (m/s), stagger = seconds it can't steer. Ordered weakest to strongest.
+const FEEL := {
+	Kind.BULLET: {"twitch": 1.0, "knock": 0.6, "stagger": 0.06},
+	Kind.KNIFE: {"twitch": 1.2, "knock": 0.8, "stagger": 0.1},
+	Kind.ARROW: {"twitch": 1.6, "knock": 1.0, "stagger": 0.15},
+	Kind.BITE: {"twitch": 1.6, "knock": 1.2, "stagger": 0.2},
+	Kind.BLUNT: {"twitch": 2.0, "knock": 1.8, "stagger": 0.25},
+	Kind.CLAW: {"twitch": 2.2, "knock": 2.2, "stagger": 0.3},
+	Kind.SWORD: {"twitch": 2.5, "knock": 2.5, "stagger": 0.35},
+}
+
 static func _dominant(v: Vector3) -> int:
 	var a := 0
 	if absf(v.y) > absf(v[a]): a = 1

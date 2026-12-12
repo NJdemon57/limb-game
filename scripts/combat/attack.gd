@@ -35,6 +35,8 @@ static func ray_limb(from: Node3D, origin: Vector3, to: Vector3, exclude: LimbBo
 
 ## Cuts the wound into whatever was hit: a live body (plus health damage to head/torso),
 ## or a dead body's part / loose piece.
+const CORPSE_PUSH := 1.2  # knock (m/s) -> impulse on a dead piece (N*s)
+
 static func apply_hit(hit: Dictionary, dir: Vector3, kind: int, vital_damage: float) -> void:
 	var vp: VoxelPart = hit.get("part")
 	if vp == null or not is_instance_valid(vp):
@@ -42,10 +44,17 @@ static func apply_hit(hit: Dictionary, dir: Vector3, kind: int, vital_damage: fl
 	if vp.debris == null and vp.rig and is_instance_valid(vp.rig):
 		var body: LimbBody = vp.owner_body
 		var limb := vp.limb
-		vp.rig.apply_wound_part(vp, hit.position, dir, kind)
+		var rig: BodyRig = vp.rig
+		rig.react(vp, hit.position, dir, kind)
+		rig.apply_wound_part(vp, hit.position, dir, kind)
 		if limb in LimbBody.VITAL:
 			body.damage(limb, vital_damage)
 	else:
+		# dead bodies and loose pieces just get shoved
+		var rb := vp.debris
+		if is_instance_valid(rb) and not rb.is_queued_for_deletion():
+			var feel: Dictionary = Wound.FEEL.get(kind, Wound.FEEL[Wound.Kind.BLUNT])
+			rb.apply_impulse(dir.normalized() * feel.knock * CORPSE_PUSH, hit.position - rb.global_position)
 		BodyRig.carve_debris(vp, hit.position, dir, kind)
 
 static func melee(from: Node3D, origin: Vector3, dir: Vector3, reach: float, kind: int, vital_damage: float, exclude: LimbBody) -> String:

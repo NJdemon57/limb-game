@@ -57,6 +57,7 @@ var spread := SPREAD_MIN
 var _recoil_left := 0.0
 var _since_shot := 99.0
 var _flash: OmniLight3D
+var _jolt := HitReaction.new()  # camera kick when this player gets hit
 var _flash_t := 0.0
 
 func _ready() -> void:
@@ -95,6 +96,7 @@ func _ready() -> void:
 	_flash.omni_range = 5.0
 	_flash.visible = false
 	add_child(_flash)
+	rig.reacted.connect(_on_hit)
 	hands.dropped.connect(_spawn_dropped)
 	body.died.connect(_on_died)
 	spawn_point = global_position
@@ -129,6 +131,13 @@ func camera_height() -> float:
 
 func camera() -> Camera3D:
 	return _cam
+
+## Size of the current camera kick from being hit (rad).
+func camera_jolt() -> float:
+	return _jolt.offset("cam").length()
+
+func _on_hit(_point: Vector3, _dir: Vector3, strength: float) -> void:
+	_jolt.push("cam", Vector3(strength * 0.6, randf_range(-0.4, 0.4) * strength, randf_range(-0.3, 0.3) * strength))
 
 func pitch() -> float:
 	return _pitch
@@ -181,6 +190,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 func _physics_process(delta: float) -> void:
+	_jolt.update(delta)
+	_cam.rotation = _jolt.offset("cam")
 	if Input.is_action_just_pressed("toggle_view"):
 		set_first_person(not first_person)
 	_apply_view()

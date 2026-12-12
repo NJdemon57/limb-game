@@ -14,12 +14,34 @@ const STEP_PROBE := 0.05   # extra reach past the ledge's edge when checking whe
 var hop_timer := 0.0
 var hopped := false  # true on the step a forward hop (or a jump-hop) took off
 var _step_hold := 0.0  # after a step-up: no gravity until the body is over the ledge
+var stagger := 0.0  # seconds left of being knocked off balance: no steering, slow to stop
+const STAGGER_GRIP := 0.2
+const STOP_POWER := 2.0  # how much charging speed a hit can cancel, per m/s of knock  # share of the normal ground grip while staggering
+
+## A hit shoves the body: adds horizontal speed and takes away control for a moment.
+func knock(cb: CharacterBody3D, impulse: Vector3, time: float) -> void:
+	var push := Vector3(impulse.x, 0, impulse.z)
+	var along := push.normalized()
+	var horiz := Vector3(cb.velocity.x, 0, cb.velocity.z)
+	var against := -horiz.dot(along)  # speed running into the hit
+	if against > 0.0:
+		horiz += along * minf(against, push.length() * STOP_POWER)  # a hit checks a charge
+	horiz += push
+	cb.velocity.x = horiz.x
+	cb.velocity.z = horiz.z
+	stagger = maxf(stagger, time)
 
 
 ## dir: desired horizontal direction (length 0..1). Returns the horizontal velocity used.
 ## hop_wait: scales the wait between hops on one leg (player: 0.5 with stamina, 3 when out of breath).
 func step(cb: CharacterBody3D, delta: float, mode: int, dir: Vector3, jump: bool, anim_phase: float, speed_mult := 1.0, hop_wait := 1.0) -> Vector3:
 	hopped = false
+	stagger = maxf(stagger - delta, 0.0)
+	var grip := 1.0
+	if stagger > 0.0:
+		dir = Vector3.ZERO
+		jump = false
+		grip = STAGGER_GRIP
 	var prof := Locomotion.profile(mode)
 	var speed: float = prof.speed * speed_mult
 	_step_hold -= delta
@@ -30,13 +52,13 @@ func step(cb: CharacterBody3D, delta: float, mode: int, dir: Vector3, jump: bool
 	var horiz := Vector3(cb.velocity.x, 0, cb.velocity.z)
 	match mode:
 		Locomotion.Mode.WALK:
-			horiz = horiz.move_toward(dir * speed, (30.0 if cb.is_on_floor() else 8.0) * delta)
+			horiz = horiz.move_toward(dir * speed, (30.0 if cb.is_on_floor() else 8.0) * grip * delta)
 			if cb.is_on_floor() and jump:
 				cb.velocity.y = prof.jump_velocity
 		Locomotion.Mode.HOP:
 			if cb.is_on_floor():
 				hop_timer -= delta  # recovery between hops only counts on the ground
-				horiz = horiz.move_toward(Vector3.ZERO, 25.0 * delta)
+				horiz = horiz.move_toward(Vector3.ZERO, 25.0 * grip * delta)
 				# each hop varies a little in height and length so it doesn't feel mechanical
 				var vary := randf_range(0.88, 1.12)
 				if jump and hop_timer <= 0.0:  # a big hop waits for the same recovery as any hop
@@ -52,7 +74,7 @@ func step(cb: CharacterBody3D, delta: float, mode: int, dir: Vector3, jump: bool
 		_:
 			# crawling surges with each arm pull; wriggling is a slow steady squirm
 			var surge := 0.35 + 1.0 * absf(sin(anim_phase)) if mode == Locomotion.Mode.CRAWL else 1.0
-			horiz = horiz.move_toward(dir * speed * surge, 10.0 * delta)
+			horiz = horiz.move_toward(dir * speed * surge, 10.0 * grip * delta)
 	cb.velocity.x = horiz.x
 	cb.velocity.z = horiz.z
 	if (cb.is_on_floor() or _step_hold > 0.0) and horiz.length() > 0.1:

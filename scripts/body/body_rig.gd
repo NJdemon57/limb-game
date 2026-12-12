@@ -30,7 +30,13 @@ const ELBOW_RANGE := Vector2(0.0, 140.0)
 	"leg": Vector3(0.25, 0.8, 0.25),
 }
 
+signal reacted(point: Vector3, dir: Vector3, strength: float)  # a live hit landed
+
+const FLINCH := 5.0        # hit torque -> flinch speed
+const TORSO_SHARE := 0.3   # how much of a limb/head hit also moves the torso
+
 var body: LimbBody
+var reaction := HitReaction.new()
 var _root: Node3D
 var _parts := {}        # limb -> pivot Node3D
 var _mesh_offset := {}  # limb -> Vector3 offset of the mesh from its pivot
@@ -58,6 +64,7 @@ func build(b: LimbBody) -> void:
 		_root.queue_free()
 	_parts.clear()
 	_lower.clear()
+	reaction.clear()
 	_root = Node3D.new()
 	_root.name = "Root"
 	add_child(_root)
@@ -336,9 +343,49 @@ static func _add_box_collider(rb: RigidBody3D, vp: VoxelPart, at: Transform3D) -
 func is_live_visible() -> bool:
 	return _root != null and is_instance_valid(_root) and _root.visible and not _root.is_queued_for_deletion()
 
+func _physics_process(delta: float) -> void:
+	reaction.update(delta)
+
+## Flinch and knock-back from a live hit on segment `vp` at `point`, travelling along `dir`.
+## The hit turns the part about its joint the way a shove there would (torque = r x F);
+## hits on limbs and the head also rock the torso a little.
+func react(vp: VoxelPart, point: Vector3, dir: Vector3, kind: int) -> void:
+	if not body.alive or vp == null or not is_instance_valid(vp):
+		return
+	var feel: Dictionary = Wound.FEEL.get(kind, Wound.FEEL[Wound.Kind.BLUNT])
+	var d := dir.normalized()
+	var l := vp.limb
+	if vp.segment == "lower":
+		var jkey := ""
+		for k in JOINTS:
+			if JOINTS[k] == l: jkey = k
+		_flinch(jkey, lower(l), point, d, feel.twitch, true)
+		_flinch(l, part(l), point, d, feel.twitch * 0.5, false)
+	else:
+		_flinch(l, part(l), point, d, feel.twitch, false)
+	if l != "torso":
+		_flinch("torso", part("torso"), point, d, feel.twitch * TORSO_SHARE, false)
+	var owner_body := get_parent()
+	if owner_body is CharacterBody3D and "mover" in owner_body:
+		var push := Vector3(d.x, 0, d.z)
+		if push.length() > 0.01:
+			owner_body.mover.knock(owner_body, push.normalized() * feel.knock, feel.stagger)
+	reacted.emit(point, d, feel.twitch)
+
+func _flinch(key: String, pivot: Node3D, point: Vector3, d: Vector3, twitch: float, hinge: bool) -> void:
+	if key == "" or pivot == null:
+		return
+	var torque := (point - pivot.global_position).cross(d) * twitch * FLINCH
+	var parent := pivot.get_parent() as Node3D
+	var local := parent.global_basis.orthonormalized().inverse() * torque
+	if hinge:
+		local = Vector3(local.x, 0, 0)  # knees and elbows only bend one way
+	reaction.push(key, local)
+
 func set_animation_pose(pose: Dictionary) -> void:
 	if not is_live_visible():
 		return
+	reaction.apply(pose)
 	_root.position = pose.get("root_offset", Vector3.ZERO)
 	for l in pose:
 		var p := lower(JOINTS[l]) if JOINTS.has(l) else part(l)
