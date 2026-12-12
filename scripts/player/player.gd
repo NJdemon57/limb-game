@@ -19,7 +19,7 @@ const SPREAD_MIN := 0.5      # degrees, first shot
 const SPREAD_MAX := 3.0      # degrees, after holding the trigger a while
 const SPREAD_GROW := 0.25    # per shot
 const SPREAD_SETTLE := 4.0   # degrees per second back toward SPREAD_MIN when not firing
-const RECOIL := 0.015        # view kick per shot (rad)
+const RECOIL := 0.008        # view kick per shot (rad): a full magazine climbs ~14 degrees
 const RECOIL_SETTLE := 0.3   # rad/s back down once the trigger is released
 const FLASH_TIME := 0.05
 
@@ -252,7 +252,8 @@ func _move(delta: float) -> void:
 	elif _fp_active() and upright and pose.has(arm) and has[arm]:
 		# hold the working arm like a real one: upper arm down-forward, forearm pointing ahead,
 		# so the hand shows at the lower side of the view
-		pose[arm] = Vector3(1.4, 0, 0.05 * inward)
+		# it follows the view up (aiming), but not down past hanging forward (to see your feet)
+		pose[arm] = Vector3(1.4 + maxf(_pitch, -0.4), 0, 0.05 * inward)
 		pose[elbow] = Vector3(0.4, 0, 0)
 	rig.set_animation_pose(pose)
 	if _fp_active():

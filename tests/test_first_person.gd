@@ -148,3 +148,10 @@ func test_first_person_forearm_points_forward() -> void:
 	var upper_dir := (elbow - player.rig.part("arm_r").global_position).normalized()
 	var fore_dir := (player.rig.hand_point("arm_r") - elbow).normalized()
 	assert_true(upper_dir.dot(fore_dir) < cos(0.3), "elbow is bent: %f" % upper_dir.dot(fore_dir))
+
+func test_arm_follows_view_up() -> void:
+	await _setup()
+	player.set_first_person(true)
+	player.set_look(0.0, 0.4)
+	await frames(20)
+	assert_true(_on_screen(player.rig.hand_point("arm_r")), "hand still in view looking up: %s" % player.camera().to_local(player.rig.hand_point("arm_r")))

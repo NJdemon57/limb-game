@@ -119,7 +119,7 @@ func test_recoil_raises_view_and_settles() -> void:
 	await _setup()
 	var p0 := player.pitch()
 	await _hold("attack", 0.5)
-	assert_true(player.pitch() > p0 + 0.05, "kicks up: %f -> %f" % [p0, player.pitch()])
+	assert_true(player.pitch() > p0 + 0.025, "kicks up: %f -> %f" % [p0, player.pitch()])
 	await frames(60)
 	assert_near(player.pitch(), p0, 0.02, "settles back")
 
