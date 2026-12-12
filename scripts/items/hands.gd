@@ -3,6 +3,7 @@ extends RefCounted
 ## What a character holds, limited by how many arms it has left.
 
 signal dropped(item: ItemData)
+signal changed(item: ItemData)  # what is held now (null: empty hands)
 
 var held: ItemData
 var _body: LimbBody
@@ -20,12 +21,15 @@ func pick_up(item: ItemData) -> bool:
 		return false
 	_drop_and_emit()
 	held = item
+	changed.emit(held)
 	return true
 
 ## Drops the held item and returns it (caller spawns it in the world). No signal.
 func drop() -> ItemData:
 	var it := held
 	held = null
+	if it:
+		changed.emit(null)
 	return it
 
 func _drop_and_emit() -> void:

@@ -4,8 +4,8 @@ extends RigidBody3D
 
 var item: ItemData
 
-## Collider sizes. Stick, knife, sword and rifle lie along Z; the bow stands along Y.
-const SHAPES := {"stick": Vector3(0.15, 0.15, 1.0), "knife": Vector3(0.1, 0.06, 0.32), "sword": Vector3(0.22, 0.08, 0.95), "rifle": Vector3(0.1, 0.22, 1.0)}
+## Collider sizes. Stick, knife, sword lie along Z; the bow stands along Y. Guns: GunData.
+const SHAPES := {"stick": Vector3(0.15, 0.15, 1.0), "knife": Vector3(0.1, 0.06, 0.32), "sword": Vector3(0.22, 0.08, 0.95)}
 
 static func spawn(parent: Node, data: ItemData, pos: Vector3) -> Pickup:
 	var p := Pickup.new()
@@ -18,7 +18,8 @@ static func spawn(parent: Node, data: ItemData, pos: Vector3) -> Pickup:
 	p.add_child(make_visual(data))
 	var cs := CollisionShape3D.new()
 	var shape := BoxShape3D.new()
-	shape.size = SHAPES.get(data.id, Vector3(0.15, 1.0, 0.3))
+	var gun := GunData.by_id(data.id)
+	shape.size = gun.pickup_size if gun else SHAPES.get(data.id, Vector3(0.15, 1.0, 0.3))
 	cs.shape = shape
 	p.add_child(cs)
 	parent.add_child(p)
@@ -47,16 +48,21 @@ static func make_visual(data: ItemData) -> Node3D:
 		parts.append([Vector3(0.07, 0.02, 0.68), Vector3(0, 0, -0.14), steel])
 		parts.append([Vector3(0.22, 0.04, 0.04), Vector3(0, 0, 0.22), grip])
 		parts.append([Vector3(0.05, 0.05, 0.2), Vector3(0, 0, 0.34), grip])
-	elif data.id == "rifle":
-		var gun := StandardMaterial3D.new()
-		gun.albedo_color = Color(0.13, 0.14, 0.15)
-		gun.metallic = 0.5
-		gun.roughness = 0.5
-		parts.append([Vector3(0.07, 0.1, 0.5), Vector3(0, 0, -0.05), gun])         # receiver
-		parts.append([Vector3(0.035, 0.035, 0.36), Vector3(0, 0.02, -0.48), gun])  # barrel
-		parts.append([Vector3(0.06, 0.15, 0.07), Vector3(0, -0.11, -0.12), gun])   # magazine
-		parts.append([Vector3(0.05, 0.1, 0.05), Vector3(0, -0.08, 0.08), grip])    # pistol grip
-		parts.append([Vector3(0.06, 0.12, 0.24), Vector3(0, -0.02, 0.32)])         # wooden stock
+	elif GunData.is_gun(data.id):
+		var g := GunData.by_id(data.id)
+		var metal := StandardMaterial3D.new()
+		metal.albedo_color = Color(0.13, 0.14, 0.15)
+		metal.metallic = 0.5
+		metal.roughness = 0.5
+		var mats := {"gun": metal, "grip": grip, "wood": wood, "steel": steel}
+		for pr in g.parts:
+			parts.append([pr[0], pr[1], mats.get(pr[2], metal)])
+		# marked points the Gun component and the aiming use
+		for mark in [["Muzzle", g.muzzle], ["SightRear", g.sight_rear], ["SightFront", g.sight_front], ["Grip", g.grip]]:
+			var m := Marker3D.new()
+			m.name = mark[0]
+			m.position = mark[1]
+			root.add_child(m)
 	else:
 		parts.append([Vector3(0.08, 0.45, 0.08), Vector3(0, 0.27, -0.08)])
 		parts.append([Vector3(0.08, 0.2, 0.08), Vector3(0, 0, -0.14)])

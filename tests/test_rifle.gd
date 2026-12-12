@@ -68,7 +68,7 @@ func test_rifle_holes_target() -> void:
 	await frames(2)
 	var w := _rig.wholeness()
 	for i in 5:
-		player.fire_rifle()
+		player.fire_gun()
 	assert_true(_rig.wholeness() < w, "shots landed: %f -> %f" % [w, _rig.wholeness()])
 
 func test_rifle_damages_vital() -> void:
@@ -96,7 +96,7 @@ func test_empty_rifle_reloads_by_itself() -> void:
 	player.hands.held.ammo = 0
 	await _hold("attack", 0.2)
 	assert_eq(player.hands.held.ammo, 0)
-	assert_true(player.reloading > 0.0, "reload started")
+	assert_true(player.gun.reloading > 0.0, "reload started")
 	await frames(int(2.1 * 60))
 	assert_eq(player.hands.held.ammo, 30)
 
@@ -104,7 +104,7 @@ func test_no_shots_while_reloading() -> void:
 	await _setup()
 	player.hands.held.ammo = 10
 	await _tap("reload")
-	assert_true(player.reloading > 0.0)
+	assert_true(player.gun.reloading > 0.0)
 	await _hold("attack", 0.5)
 	assert_eq(player.hands.held.ammo, 10)
 	await frames(int(1.6 * 60))
@@ -113,7 +113,7 @@ func test_no_shots_while_reloading() -> void:
 func test_full_rifle_does_not_reload() -> void:
 	await _setup()
 	await _tap("reload")
-	assert_near(player.reloading, 0.0)
+	assert_near(player.gun.reloading, 0.0)
 
 func test_recoil_raises_view_and_settles() -> void:
 	await _setup()
@@ -125,11 +125,11 @@ func test_recoil_raises_view_and_settles() -> void:
 
 func test_spread_grows_and_shrinks() -> void:
 	await _setup()
-	assert_near(player.spread, 0.5, 0.01)
+	assert_near(player.gun.spread, 0.5, 0.01)
 	await _hold("attack", 1.0)
-	assert_true(player.spread > 2.0 and player.spread <= 3.0, "grows to about 3: %f" % player.spread)
+	assert_true(player.gun.spread > 2.0 and player.gun.spread <= 3.0, "grows to about 3: %f" % player.gun.spread)
 	await frames(60)
-	assert_near(player.spread, 0.5, 0.05)
+	assert_near(player.gun.spread, 0.5, 0.05)
 
 func test_ammo_kept_on_drop_and_pickup() -> void:
 	await _setup()
@@ -149,10 +149,10 @@ func test_ammo_kept_on_drop_and_pickup() -> void:
 
 func test_muzzle_flash_on_shot() -> void:
 	await _setup()
-	player.fire_rifle()
-	assert_true(player.muzzle_flash().visible)
+	player.fire_gun()
+	assert_true(player.gun.flash_light().visible)
 	await frames(10)
-	assert_false(player.muzzle_flash().visible)
+	assert_false(player.gun.flash_light().visible)
 
 func test_no_fire_when_dead() -> void:
 	await _setup()

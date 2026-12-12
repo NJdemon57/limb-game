@@ -19,6 +19,7 @@ const STAMINA_WIDTH := 240.0
 var target: Node   # anything with .body (LimbBody) and .hands (Hands)
 var _rects := {}
 var _status: Label
+var _cross: Label
 var fps_label: Label
 var stamina_bar: ColorRect   # background; hidden while stamina is full
 var stamina_fill: ColorRect
@@ -37,17 +38,17 @@ func _ready() -> void:
 	_status.position = Vector2(90, 0)
 	panel.add_child(_status)
 	var help := Label.new()
-	help.text = "WASD move · Shift run · Space jump · C crouch · V first/third person · T reload · Mouse look (click to capture, Esc to release)\nLMB attack/shoot · E pick up · Q drop\nDebug: 1/2 cut left/right arm · 3/4 cut left/right leg · 5 cut head · K die · R reset"
+	help.text = "WASD move · Shift run · Space jump · C crouch · V first/third person · T reload · Mouse look (click to capture, Esc to release)\nLMB attack/shoot · RMB aim · E pick up · Q drop\nDebug: 1/2 cut left/right arm · 3/4 cut left/right leg · 5 cut head · K die · R reset"
 	help.add_theme_font_size_override("font_size", 13)
 	help.anchor_top = 1.0
 	help.anchor_bottom = 1.0
 	help.offset_left = 20
 	help.offset_top = -70
 	add_child(help)
-	var cross := Label.new()
-	cross.text = "+"
-	cross.set_anchors_preset(Control.PRESET_CENTER)
-	add_child(cross)
+	_cross = Label.new()
+	_cross.text = "+"
+	_cross.set_anchors_preset(Control.PRESET_CENTER)
+	add_child(_cross)
 	stamina_bar = ColorRect.new()
 	stamina_bar.color = Color(0, 0, 0, 0.45)
 	stamina_bar.anchor_left = 0.5
@@ -82,12 +83,18 @@ func _process(_d: float) -> void:
 	var held := "nothing"
 	if target.hands.held:
 		held = target.hands.held.id
-		if held == "rifle":
-			held = "Rifle %d/%d" % [target.hands.held.ammo, ItemData.RIFLE_MAG]
-			if target.reloading > 0.0:
+		var g := GunData.by_id(held)
+		if g:
+			held = "%s %d/%d" % [g.display_name, target.hands.held.ammo, g.mag]
+			if "gun" in target and target.gun.reloading > 0.0:
 				held += " (reloading)"
+	# aiming down the sights in first person: the sights are the crosshair
+	_cross.visible = not ("gun" in target and target.get("first_person") and target.gun.ads > 0.5)
 	var mode_name: String = "Crouching" if target.get("crouching") else MODE_NAMES[b.locomotion_mode()]
 	_status.text = ("DEAD (press R)" if not b.alive else mode_name) + "\nHolding: " + held
+
+func crosshair() -> Label:
+	return _cross
 
 ## Whole (light), wounded (redder the more voxels are lost), stump (orange) or gone (red).
 func limb_color(l: String) -> Color:
