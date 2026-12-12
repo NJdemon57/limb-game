@@ -3,43 +3,78 @@ extends RefCounted
 ## Builds one mesh from a VoxelGrid, with only the faces you can see.
 ## Outer (skin) faces get a small per-voxel brightness change; faces opened by a cut are darker.
 
-const _FACES := [
-	# normal, then the 4 corners of that face of a unit cube, counter-clockwise seen from outside
-	[Vector3i(1, 0, 0), [Vector3(1, 0, 0), Vector3(1, 1, 0), Vector3(1, 1, 1), Vector3(1, 0, 1)]],
-	[Vector3i(-1, 0, 0), [Vector3(0, 0, 1), Vector3(0, 1, 1), Vector3(0, 1, 0), Vector3(0, 0, 0)]],
-	[Vector3i(0, 1, 0), [Vector3(0, 1, 0), Vector3(0, 1, 1), Vector3(1, 1, 1), Vector3(1, 1, 0)]],
-	[Vector3i(0, -1, 0), [Vector3(0, 0, 1), Vector3(0, 0, 0), Vector3(1, 0, 0), Vector3(1, 0, 1)]],
-	[Vector3i(0, 0, 1), [Vector3(1, 0, 1), Vector3(1, 1, 1), Vector3(0, 1, 1), Vector3(0, 0, 1)]],
-	[Vector3i(0, 0, -1), [Vector3(0, 0, 0), Vector3(0, 1, 0), Vector3(1, 1, 0), Vector3(1, 0, 0)]],
-]
+## Per face: normal, then its 6 triangle corners on a unit cube (counter-clockwise from outside).
+static var _FACES: Array = _make_faces()
 
-static func _shade(r: Vector3i) -> float:
-	var h := (r.x * 73856093) ^ (r.y * 19349663) ^ (r.z * 83492791)
+static func _make_faces() -> Array:
+	var quads := [
+		[Vector3(1, 0, 0), [Vector3(1, 0, 0), Vector3(1, 1, 0), Vector3(1, 1, 1), Vector3(1, 0, 1)]],
+		[Vector3(-1, 0, 0), [Vector3(0, 0, 1), Vector3(0, 1, 1), Vector3(0, 1, 0), Vector3(0, 0, 0)]],
+		[Vector3(0, 1, 0), [Vector3(0, 1, 0), Vector3(0, 1, 1), Vector3(1, 1, 1), Vector3(1, 1, 0)]],
+		[Vector3(0, -1, 0), [Vector3(0, 0, 1), Vector3(0, 0, 0), Vector3(1, 0, 0), Vector3(1, 0, 1)]],
+		[Vector3(0, 0, 1), [Vector3(1, 0, 1), Vector3(1, 1, 1), Vector3(0, 1, 1), Vector3(0, 0, 1)]],
+		[Vector3(0, 0, -1), [Vector3(0, 0, 0), Vector3(0, 1, 0), Vector3(1, 1, 0), Vector3(1, 0, 0)]],
+	]
+	var out := []
+	for q in quads:
+		var c: Array = q[1]
+		out.append([q[0], PackedVector3Array([c[0], c[1], c[2], c[0], c[2], c[3]])])
+	return out
+
+static func _shade(rx: int, ry: int, rz: int) -> float:
+	var h := (rx * 73856093) ^ (ry * 19349663) ^ (rz * 83492791)
 	return 0.85 + 0.15 * float(absi(h) % 1000) / 999.0
 
 static func build(g: VoxelGrid, color: Color, voxel: float) -> ArrayMesh:
 	var verts := PackedVector3Array()
 	var norms := PackedVector3Array()
 	var cols := PackedColorArray()
+	var sx := g.size.x
+	var sy := g.size.y
+	var sz := g.size.z
 	var half := Vector3(g.size) / 2.0
 	var cut := color.darkened(0.45)
-	for z in g.size.z:
-		for y in g.size.y:
-			for x in g.size.x:
-				var c := Vector3i(x, y, z)
-				if not g.is_solid(c):
+	var o := g.offset
+	var rs := g.root_size
+	var corners := []
+	for f in _FACES:
+		var scaled := PackedVector3Array()
+		for v in f[1]:
+			scaled.append(v * voxel)
+		corners.append(scaled)
+	for z in sz:
+		for y in sy:
+			var r := g.row(y, z)
+			if r == 0:
+				continue
+			var up := g.row(y + 1, z) if y + 1 < sy else 0
+			var down := g.row(y - 1, z) if y > 0 else 0
+			var front := g.row(y, z + 1) if z + 1 < sz else 0
+			var back := g.row(y, z - 1) if z > 0 else 0
+			# cells with all six neighbours solid are buried: skip them as a whole row
+			var exposed := r & ~(r & (r << 1) & (r >> 1) & up & down & front & back)
+			for x in sx:
+				if (exposed >> x) & 1 == 0:
 					continue
-				var skin_col := Color(color.r * _shade(g.offset + c), color.g * _shade(g.offset + c), color.b * _shade(g.offset + c), color.a)
-				for f in _FACES:
-					var n: Vector3i = f[0]
-					if g.is_solid(c + n):
-						continue
-					var col := skin_col if g.is_skin_face(c, n) else cut
-					var q: Array = f[1]
-					for i in [0, 1, 2, 0, 2, 3]:
-						verts.append((Vector3(c) + q[i] - half) * voxel)
-						norms.append(Vector3(n))
-						cols.append(col)
+				var o0 := (r >> (x + 1)) & 1 == 0
+				var o1 := x == 0 or (r >> (x - 1)) & 1 == 0
+				var o2 := (up >> x) & 1 == 0
+				var o3 := (down >> x) & 1 == 0
+				var o4 := (front >> x) & 1 == 0
+				var o5 := (back >> x) & 1 == 0
+				var rx := o.x + x
+				var ry := o.y + y
+				var rz := o.z + z
+				var b := _shade(rx, ry, rz)
+				var skin_col := Color(color.r * b, color.g * b, color.b * b, color.a)
+				var base := (Vector3(x, y, z) - half) * voxel
+				# a face is original skin if the cell beyond it lies outside the uncut part
+				if o0: _emit(verts, norms, cols, base, 0, corners, skin_col if rx + 1 >= rs.x else cut)
+				if o1: _emit(verts, norms, cols, base, 1, corners, skin_col if rx == 0 else cut)
+				if o2: _emit(verts, norms, cols, base, 2, corners, skin_col if ry + 1 >= rs.y else cut)
+				if o3: _emit(verts, norms, cols, base, 3, corners, skin_col if ry == 0 else cut)
+				if o4: _emit(verts, norms, cols, base, 4, corners, skin_col if rz + 1 >= rs.z else cut)
+				if o5: _emit(verts, norms, cols, base, 5, corners, skin_col if rz == 0 else cut)
 	var mesh := ArrayMesh.new()
 	if verts.is_empty():
 		return mesh
@@ -50,6 +85,13 @@ static func build(g: VoxelGrid, color: Color, voxel: float) -> ArrayMesh:
 	arrays[Mesh.ARRAY_COLOR] = cols
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	return mesh
+
+static func _emit(verts: PackedVector3Array, norms: PackedVector3Array, cols: PackedColorArray, base: Vector3, k: int, corners: Array, col: Color) -> void:
+	var n: Vector3 = _FACES[k][0]
+	for v in corners[k]:
+		verts.append(base + v)
+		norms.append(n)
+		cols.append(col)
 
 static func face_count(mesh: ArrayMesh) -> int:
 	if mesh.get_surface_count() == 0:

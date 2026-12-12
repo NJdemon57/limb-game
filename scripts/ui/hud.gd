@@ -8,6 +8,10 @@ const LAYOUT := {
 	"leg_l": Rect2(19, 74, 15, 46), "leg_r": Rect2(36, 74, 15, 46),
 }
 const MODE_NAMES := ["Walking", "Hopping", "Crawling", "Wriggling"]
+const WHOLE_COLOR := Color(0.85, 0.85, 0.85, 0.85)
+const WOUND_COLOR := Color(0.9, 0.6, 0.6, 0.85)
+const STUMP_COLOR := Color(1.0, 0.55, 0.1, 0.85)
+const GONE_COLOR := Color(0.8, 0.1, 0.1, 0.6)
 
 var target: Node   # anything with .body (LimbBody) and .hands (Hands)
 var _rects := {}
@@ -53,8 +57,23 @@ func _process(_d: float) -> void:
 		return
 	var b: LimbBody = target.body
 	for l in _rects:
-		_rects[l].color = Color(0.85, 0.85, 0.85, 0.85) if b.has_limb(l) else Color(0.8, 0.1, 0.1, 0.6)
+		_rects[l].color = limb_color(l)
 	var held := "nothing"
 	if target.hands.held:
 		held = target.hands.held.id
 	_status.text = ("DEAD (press R)" if not b.alive else MODE_NAMES[b.locomotion_mode()]) + "\nHolding: " + held
+
+## Whole (light), wounded (redder the more voxels are lost), stump (orange) or gone (red).
+func limb_color(l: String) -> Color:
+	var b: LimbBody = target.body
+	if not b.is_attached(l) or (l in LimbBody.VITAL and not b.has_limb(l)):
+		return GONE_COLOR
+	if b.state(l) == LimbBody.State.STUMP:
+		return STUMP_COLOR
+	var vp: VoxelPart = target.rig.voxel_part(l) if "rig" in target else null
+	if vp == null:
+		return GONE_COLOR if b.alive else WHOLE_COLOR
+	var lost := 1.0 - float(vp.grid.count()) / float(vp.grid.size.x * vp.grid.size.y * vp.grid.size.z)
+	if l in LimbBody.VITAL:
+		lost = maxf(lost, 1.0 - b.hp(l) / LimbBody.VITAL_HP[l])
+	return WHOLE_COLOR.lerp(WOUND_COLOR, clampf(lost * 3.0, 0.0, 1.0))

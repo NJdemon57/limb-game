@@ -3,37 +3,43 @@ extends RefCounted
 ## One body part's voxels: which cells are solid, where the part is held (its anchor),
 ## and the queries carving needs: split off loose cells, is the hand/foot still on, ray walk.
 ## Units are cells: cell i spans [i, i+1] on each axis.
+##
+## Storage: one int per row of cells along X (row index y + size.y * z), one bit per cell.
+## Whole rows are tested and flooded at once, which keeps carving fast in GDScript.
 
 enum Anchor { TOP, BOTTOM, NONE }
 
 const END_LAYERS := 3
-const _DIRS: Array[Vector3i] = [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 1, 0),
-	Vector3i(0, -1, 0), Vector3i(0, 0, 1), Vector3i(0, 0, -1)]
+const MAX_X := 62
 
 var size: Vector3i
 var anchor: int
 var root_size: Vector3i   # size of the original, uncut part
 var offset: Vector3i      # where this grid's cell 0 sits inside the original part
-var _cells: PackedByteArray
+var _rows: PackedInt64Array
+var _full_row := 0
 var _count := 0
+var _seen: PackedInt64Array  # scratch: flooded bits per row
 
 func _init(s: Vector3i, a := Anchor.NONE, fill := true) -> void:
+	assert(s.x <= MAX_X)
 	size = s
 	anchor = a
 	root_size = s
-	_cells.resize(s.x * s.y * s.z)
+	_full_row = (1 << s.x) - 1
+	_rows.resize(s.y * s.z)
 	if fill:
-		_cells.fill(1)
-		_count = _cells.size()
+		_rows.fill(_full_row)
+		_count = s.x * s.y * s.z
 
-func _idx(c: Vector3i) -> int:
-	return c.x + size.x * (c.y + size.y * c.z)
+func row(y: int, z: int) -> int:
+	return _rows[y + size.y * z]
 
 func in_bounds(c: Vector3i) -> bool:
 	return c.x >= 0 and c.y >= 0 and c.z >= 0 and c.x < size.x and c.y < size.y and c.z < size.z
 
 func is_solid(c: Vector3i) -> bool:
-	return in_bounds(c) and _cells[_idx(c)] == 1
+	return in_bounds(c) and (_rows[c.y + size.y * c.z] >> c.x) & 1 == 1
 
 func count() -> int:
 	return _count
@@ -42,7 +48,7 @@ func carve(cells: Array) -> int:
 	var removed := 0
 	for c in cells:
 		if is_solid(c):
-			_cells[_idx(c)] = 0
+			_rows[c.y + size.y * c.z] &= ~(1 << c.x)
 			removed += 1
 	_count -= removed
 	return removed
@@ -54,95 +60,144 @@ func is_skin_face(c: Vector3i, n: Vector3i) -> bool:
 	var r := offset + c + n
 	return r.x < 0 or r.y < 0 or r.z < 0 or r.x >= root_size.x or r.y >= root_size.y or r.z >= root_size.z
 
-## Cells 6-connected to the start cells, as a byte mask.
-func _flood(starts: Array) -> PackedByteArray:
-	var seen := PackedByteArray()
-	seen.resize(_cells.size())
-	var stack: Array[Vector3i] = []
-	for s in starts:
-		if is_solid(s) and seen[_idx(s)] == 0:
-			seen[_idx(s)] = 1
-			stack.append(s)
-	while not stack.is_empty():
-		var c: Vector3i = stack.pop_back()
-		for d in _DIRS:
-			var n := c + d
-			if is_solid(n) and seen[_idx(n)] == 0:
-				seen[_idx(n)] = 1
-				stack.append(n)
-	return seen
+static func _popcount(v: int) -> int:
+	var c := 0
+	while v != 0:
+		v &= v - 1
+		c += 1
+	return c
 
-func _layer_cells(y: int) -> Array:
-	var out := []
-	for x in size.x:
-		for z in size.z:
-			out.append(Vector3i(x, y, z))
+## Grows `bits` sideways along its row, staying inside `mask`.
+static func _spread(bits: int, mask: int) -> int:
+	bits &= mask
+	while true:
+		var n := (bits | (bits << 1) | (bits >> 1)) & mask
+		if n == bits:
+			return bits
+		bits = n
+	return bits
+
+## Floods over solid cells from starting bits ({row index: bits}), adding to _seen.
+## Returns {row index: bits} of every cell newly reached.
+func _flood(starts: Dictionary) -> Dictionary:
+	var sy := size.y
+	var sz := size.z
+	var added := {}
+	var stack: Array[int] = []
+	for r in starts:
+		var b := _spread(starts[r] & ~_seen[r], _rows[r] & ~_seen[r])
+		if b != 0:
+			_seen[r] |= b
+			added[r] = added.get(r, 0) | b
+			stack.append(r)
+	while not stack.is_empty():
+		var r: int = stack.pop_back()
+		var s: int = _seen[r]
+		var y := r % sy
+		var z := r / sy
+		for k in 4:
+			var nr := -1
+			if k == 0 and y + 1 < sy: nr = r + 1
+			elif k == 1 and y > 0: nr = r - 1
+			elif k == 2 and z + 1 < sz: nr = r + sy
+			elif k == 3 and z > 0: nr = r - sy
+			if nr < 0:
+				continue
+			var free: int = _rows[nr] & ~_seen[nr]
+			var touch := s & free
+			if touch == 0:
+				continue
+			var b := _spread(touch, free)
+			_seen[nr] |= b
+			added[nr] = added.get(nr, 0) | b
+			stack.append(nr)
+	return added
+
+static func _bits_total(d: Dictionary) -> int:
+	var t := 0
+	for r in d:
+		t += _popcount(d[r])
+	return t
+
+func _anchor_starts() -> Dictionary:
+	var out := {}
+	var y := size.y - 1 if anchor == Anchor.TOP else 0
+	for z in size.z:
+		out[y + size.y * z] = _full_row
 	return out
 
+## Connected pieces among solid cells not yet flooded, each as {row index: bits}.
 func _components() -> Array:
-	## Every connected component as an Array of cells.
-	var seen := PackedByteArray()
-	seen.resize(_cells.size())
 	var comps := []
-	for z in size.z:
-		for y in size.y:
-			for x in size.x:
-				var c := Vector3i(x, y, z)
-				if not is_solid(c) or seen[_idx(c)] == 1:
-					continue
-				var comp := []
-				var stack: Array[Vector3i] = [c]
-				seen[_idx(c)] = 1
-				while not stack.is_empty():
-					var cur: Vector3i = stack.pop_back()
-					comp.append(cur)
-					for d in _DIRS:
-						var n := cur + d
-						if is_solid(n) and seen[_idx(n)] == 0:
-							seen[_idx(n)] = 1
-							stack.append(n)
-				comps.append(comp)
+	for r in _rows.size():
+		while (_rows[r] & ~_seen[r]) != 0:
+			var free: int = _rows[r] & ~_seen[r]
+			comps.append(_flood({r: free & -free}))  # start from the lowest free bit
 	return comps
 
 ## Removes every cell not held by the anchor (or, with no anchor, not in the largest piece)
 ## and returns them as new grids, cropped to their bounds.
 func split_disconnected() -> Array:
-	var comps := _components()
-	if comps.size() <= 1 and anchor == Anchor.NONE:
+	if _count == 0:
 		return []
-	var keep := {}
+	_seen.resize(_rows.size())
+	_seen.fill(0)
 	if anchor == Anchor.NONE:
+		var first := 0
+		while _rows[first] == 0:
+			first += 1
+		if _bits_total(_flood({first: _rows[first] & -_rows[first]})) == _count:
+			return []  # still one piece: the usual case
+		_seen.fill(0)
+		var comps := _components()
 		var best := 0
+		var sizes := []
+		for c in comps:
+			sizes.append(_bits_total(c))
 		for i in comps.size():
-			if comps[i].size() > comps[best].size():
+			if sizes[i] > sizes[best]:
 				best = i
-		keep[best] = true
-	else:
-		var held := _flood(_layer_cells(size.y - 1 if anchor == Anchor.TOP else 0))
+		var out := []
 		for i in comps.size():
-			if held[_idx(comps[i][0])] == 1:
-				keep[i] = true
+			if i != best:
+				out.append(_extract(comps[i]))
+		return out
+	if _bits_total(_flood(_anchor_starts())) == _count:
+		return []  # everything still hangs from the anchor
 	var out := []
-	for i in comps.size():
-		if keep.has(i):
-			continue
-		out.append(_extract(comps[i]))
+	for comp in _components():
+		out.append(_extract(comp))
 	return out
 
-func _extract(comp: Array) -> VoxelGrid:
-	var lo: Vector3i = comp[0]
-	var hi: Vector3i = comp[0]
-	for c in comp:
-		lo = Vector3i(mini(lo.x, c.x), mini(lo.y, c.y), mini(lo.z, c.z))
-		hi = Vector3i(maxi(hi.x, c.x), maxi(hi.y, c.y), maxi(hi.z, c.z))
+## Moves the cells in comp ({row index: bits}) into a new grid cropped to their bounds.
+func _extract(comp: Dictionary) -> VoxelGrid:
+	var lo := Vector3i(size.x, size.y, size.z)
+	var hi := Vector3i(-1, -1, -1)
+	for r in comp:
+		var b: int = comp[r]
+		var y: int = r % size.y
+		var z: int = r / size.y
+		var xl := 0
+		while (b >> xl) & 1 == 0:
+			xl += 1
+		var xh := size.x - 1
+		while (b >> xh) & 1 == 0:
+			xh -= 1
+		lo = Vector3i(mini(lo.x, xl), mini(lo.y, y), mini(lo.z, z))
+		hi = Vector3i(maxi(hi.x, xh), maxi(hi.y, y), maxi(hi.z, z))
 	var g := VoxelGrid.new(hi - lo + Vector3i.ONE, Anchor.NONE, false)
 	g.root_size = root_size
 	g.offset = offset + lo
-	for c in comp:
-		g._cells[g._idx(c - lo)] = 1
-		_cells[_idx(c)] = 0
-	g._count = comp.size()
-	_count -= comp.size()
+	var n := 0
+	for r in comp:
+		var b: int = comp[r]
+		var y: int = r % size.y - lo.y
+		var z: int = r / size.y - lo.z
+		g._rows[y + g.size.y * z] = b >> lo.x
+		_rows[r] &= ~b
+		n += _popcount(b)
+	g._count = n
+	_count -= n
 	return g
 
 ## True while the hand/foot (the END_LAYERS furthest from the anchor) still has cells.
@@ -152,8 +207,8 @@ func end_attached() -> bool:
 		return true
 	for i in mini(END_LAYERS, size.y):
 		var y := i if anchor == Anchor.TOP else size.y - 1 - i
-		for c in _layer_cells(y):
-			if is_solid(c):
+		for z in size.z:
+			if _rows[y + size.y * z] != 0:
 				return true
 	return false
 
@@ -187,7 +242,7 @@ func raycast(origin: Vector3, dir: Vector3, max_t: float) -> Dictionary:
 	var normal := Vector3i.ZERO
 	if entry_axis >= 0:
 		normal[entry_axis] = -1 if dir[entry_axis] > 0 else 1
-	var step := Vector3i(signi(int(signf(dir.x))), signi(int(signf(dir.y))), signi(int(signf(dir.z))))
+	var step := Vector3i(int(signf(dir.x)), int(signf(dir.y)), int(signf(dir.z)))
 	var t_max := Vector3(INF, INF, INF)
 	var t_delta := Vector3(INF, INF, INF)
 	for a in 3:
