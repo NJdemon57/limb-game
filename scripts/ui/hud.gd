@@ -12,6 +12,7 @@ const MODE_NAMES := ["Walking", "Hopping", "Crawling", "Wriggling"]
 var target: Node   # anything with .body (LimbBody) and .hands (Hands)
 var _rects := {}
 var _status: Label
+var fps_label: Label
 
 func _ready() -> void:
 	var panel := Control.new()
@@ -38,8 +39,16 @@ func _ready() -> void:
 	cross.text = "+"
 	cross.set_anchors_preset(Control.PRESET_CENTER)
 	add_child(cross)
+	fps_label = Label.new()
+	fps_label.text = "FPS --"
+	fps_label.anchor_left = 1.0
+	fps_label.anchor_right = 1.0
+	fps_label.offset_left = -90
+	fps_label.offset_top = 10
+	add_child(fps_label)
 
 func _process(_d: float) -> void:
+	fps_label.text = "FPS %d" % Engine.get_frames_per_second()
 	if target == null or not is_instance_valid(target):
 		return
 	var b: LimbBody = target.body
