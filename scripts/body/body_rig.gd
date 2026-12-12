@@ -139,6 +139,19 @@ func apply_wound(l: String, point: Vector3, dir: Vector3, kind: int) -> int:
 		body.disable_limb(l)
 	return removed
 
+## How much of the body is left: live voxels plus head and torso health. Drops on any hit.
+func wholeness() -> float:
+	var t := body.hp("head") + body.hp("torso")
+	for l in _parts:
+		var vp := voxel_part(l)
+		if vp: t += vp.grid.count()
+	return t
+
+## Carves a dead body's part or a loose piece. Never changes the dead body's state.
+## (Filled in by the carvable-corpses step.)
+static func carve_debris(_vp: VoxelPart, _point: Vector3, _dir: Vector3, _kind: int) -> void:
+	pass
+
 ## A loose voxel piece as a physics object. Returns null for dust (too few voxels).
 static func spawn_piece(parent: Node, g: VoxelGrid, xform: Transform3D, l: String, c: Color, owner_node: Node) -> RigidBody3D:
 	if g.count() < MIN_PIECE:

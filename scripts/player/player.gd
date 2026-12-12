@@ -159,12 +159,12 @@ func _attack() -> void:
 	_swing_t = 0.25
 	match item:
 		"bow": Arrow.fire(self, chest + dir * 0.5, dir, body)
-		"stick": Attack.melee(self, chest, dir, 2.2, 25.0, body)
+		"stick": Attack.melee(self, chest, dir, 2.2, Wound.Kind.BLUNT, 25.0, body)
 		_:
 			if body.arm_count() > 0:
-				Attack.melee(self, chest, dir, 1.7, 10.0, body)
+				Attack.melee(self, chest, dir, 1.7, Wound.Kind.BLUNT, 10.0, body)
 			else:
-				Attack.melee(self, chest, dir, 1.0, 8.0, body)  # headbutt
+				Attack.melee(self, chest, dir, 1.0, Wound.Kind.BLUNT, 8.0, body)  # headbutt
 
 func _try_pickup() -> void:
 	var best: Pickup

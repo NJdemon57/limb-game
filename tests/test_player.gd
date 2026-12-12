@@ -103,6 +103,8 @@ func test_pickup_bow_and_lose_arm_drops_it() -> void:
 	await frames(5)
 	assert_true(main.find_pickup("bow") != null, "bow back on the floor")
 
+var _last_rig: BodyRig
+
 func _target_ahead(dist: float) -> LimbBody:
 	var holder := Node3D.new()
 	add_node(holder)
@@ -111,19 +113,18 @@ func _target_ahead(dist: float) -> LimbBody:
 	holder.add_child(rig)
 	var b := LimbBody.new()
 	rig.build(b)
+	_last_rig = rig
 	return b
 
 func _total_hp(b: LimbBody) -> float:
-	var t := 0.0
-	for l in LimbBody.LIMBS: t += b.hp(l)
-	return t
+	return b.hp("head") + b.hp("torso")  # only head and torso have health
 
 func test_player_punch_damages_target() -> void:
 	await _setup()
 	var b := _target_ahead(1.2)
 	await frames(2)
 	await _tap("attack")
-	assert_near(_total_hp(b), 310.0 - 10.0)
+	assert_near(_total_hp(b), 130.0 - 10.0)
 
 func test_stick_hits_harder() -> void:
 	await _setup()
@@ -131,16 +132,20 @@ func test_stick_hits_harder() -> void:
 	var b := _target_ahead(1.6)
 	await frames(2)
 	await _tap("attack")
-	assert_near(_total_hp(b), 310.0 - 25.0)
+	assert_near(_total_hp(b), 130.0 - 25.0)
 
 func test_bow_shoots_arrow() -> void:
 	await _setup()
 	player.hands.pick_up(ItemData.bow())
 	var b := _target_ahead(6.0)
+	var rig: BodyRig = _last_rig
 	await frames(2)
+	var full := rig.wholeness()
 	await _tap("attack")
 	await frames(30)
-	assert_near(_total_hp(b), 310.0 - 35.0)
+	assert_eq(tree.get_nodes_in_group("arrows").size(), 1)
+	assert_true(rig.wholeness() < full, "the arrow carved the target")
+	assert_true(b.alive)
 
 func test_attack_has_cooldown() -> void:
 	await _setup()
@@ -148,7 +153,7 @@ func test_attack_has_cooldown() -> void:
 	await frames(2)
 	await _tap("attack")
 	await _tap("attack")
-	assert_near(_total_hp(b), 300.0)
+	assert_near(_total_hp(b), 120.0)
 
 func _torso_y() -> float:
 	for d in tree.get_nodes_in_group("debris"):

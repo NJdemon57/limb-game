@@ -22,10 +22,8 @@ func _flat_dist() -> float:
 	d.y = 0
 	return d.length()
 
-func _total_hp(b: LimbBody) -> float:
-	var t := 0.0
-	for l in LimbBody.LIMBS: t += b.hp(l)
-	return t
+func _wholeness(r: BodyRig) -> float:
+	return r.wholeness()
 
 func test_creature_approaches_player() -> void:
 	await _setup()
@@ -59,8 +57,9 @@ func test_wriggle_creature_still_approaches() -> void:
 
 func test_creature_damages_player_limb() -> void:
 	await _setup(Vector3(0, 0.05, 2.8))
+	var full := _wholeness(player.rig)
 	await frames(150)
-	assert_true(_total_hp(player.body) < 310.0, str(_total_hp(player.body)))
+	assert_true(_wholeness(player.rig) < full, "%f < %f" % [_wholeness(player.rig), full])
 
 func test_creature_dies_to_ragdoll() -> void:
 	await _setup()
@@ -81,7 +80,9 @@ func test_player_can_sever_creature_limb() -> void:
 	await _setup(Vector3(0, 0.05, 2.5))
 	creature.target = null
 	await frames(5)
-	var hit := Attack.melee(player, Vector3(-0.17, 0.4, 3.5), Vector3.FORWARD, 2.0, 60.0, player.body)
+	var hit := ""
+	for i in 2:
+		hit = Attack.melee(player, Vector3(-0.15, 0.4, 3.5), Vector3.FORWARD, 2.0, Wound.Kind.SWORD, 0.0, player.body)
 	assert_true(hit.begins_with("leg"), hit)
 	assert_eq(creature.body.leg_count(), 1)
 
@@ -111,6 +112,6 @@ func test_dormant_creature_waits_until_player_close() -> void:
 func test_dormant_creature_wakes_when_hit() -> void:
 	await _setup(Vector3(0, 0.05, -5), true)
 	assert_true(creature.dormant)
-	creature.body.damage("arm_l", 5)
+	creature.rig.apply_wound("arm_l", creature.rig.voxel_part("arm_l").global_position, Vector3.FORWARD, Wound.Kind.BLUNT)
 	await frames(30)
 	assert_false(creature.dormant)

@@ -66,8 +66,7 @@ func _physics_process(delta: float) -> void:
 	var mode := body.locomotion_mode()
 	var dir := Vector3.ZERO
 	var to_target := Vector3.ZERO
-	var hp := 0.0
-	for l in LimbBody.LIMBS: hp += body.hp(l)
+	var hp := rig.wholeness()
 	if dormant and _last_hp >= 0.0 and hp < _last_hp:
 		dormant = false
 	_last_hp = hp
@@ -116,5 +115,7 @@ func _strike() -> void:
 	if not limbs.is_empty():
 		aim = trig.voxel_part(limbs.pick_random()).global_position
 	var chest := global_position + Vector3(0, 1.2 if body.leg_count() > 0 else 0.35, 0)
-	var dmg := ATTACK_DAMAGE if can_use_arms else ATTACK_DAMAGE * 0.5  # bite only
-	Attack.melee(self, chest, aim - chest, ATTACK_RAY, dmg, body)
+	if can_use_arms:
+		Attack.melee(self, chest, aim - chest, ATTACK_RAY, Wound.Kind.CLAW, ATTACK_DAMAGE, body)
+	else:
+		Attack.melee(self, chest, aim - chest, ATTACK_RAY, Wound.Kind.BITE, ATTACK_DAMAGE * 0.5, body)  # bite only

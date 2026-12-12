@@ -51,10 +51,11 @@ func _physics_process(delta: float) -> void:
 			look_at(global_position + linear_velocity, Vector3.UP if absf(linear_velocity.normalized().y) < 0.99 else Vector3.RIGHT)
 		return
 	_stuck = true
+	var anchor: VoxelPart = null
 	if limb != "":
-		(hit.collider.get_meta("owner_body") as LimbBody).damage(limb, DAMAGE)
-	var anchor: Node = hit.collider.get_parent() if limb != "" else null
-	if limb != "" and (anchor == null or not is_instance_valid(anchor) or anchor.is_queued_for_deletion()):
+		anchor = hit.part
+		Attack.apply_hit(hit, linear_velocity, Wound.Kind.ARROW, DAMAGE)
+	if limb != "" and (not is_instance_valid(anchor) or anchor.is_queued_for_deletion() or anchor.grid.count() == 0 or not anchor.is_inside_tree()):
 		# the hit severed the limb (or killed the body): nothing to stick into, so drop to the floor
 		collision_mask = BodyRig.LAYER_WORLD | BodyRig.LAYER_DEBRIS
 		linear_velocity = linear_velocity * 0.1
