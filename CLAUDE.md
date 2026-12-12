@@ -1,0 +1,81 @@
+# Limb — notes for Claude
+
+An original co-op horror looting game in Godot 4 (in the genre of Lethal Company, but our own
+game). Friends loot creature-filled facilities. Players and creatures have voxel bodies that
+get carved by wounds and lose limbs where cuts go through (like Clone Drone). Claude writes
+the code and helps the user learn Godot.
+
+## How to work with the user
+
+- The user writes in Turkish. **Always reply in English.**
+- They care about results, not process details. Approvals are short ("lesgo", "tamam", "a yap").
+- If a message looks cut off mid-sentence, ask them to finish it.
+- Process: brainstorm (short), design doc in `docs/specs/`, plan in `docs/plans/` for bigger
+  work, then TDD (failing test first, then code). Small, clear changes can skip straight to TDD.
+- When a choice is theirs to make, ask one clear question with your recommendation.
+- **After every finished piece of work: run the full suite, commit, push to GitHub
+  (`git push origin main`), rebuild the web version and publish it** (see below). GitHub is
+  "our save tool".
+- Do not spawn subagents unless the user asks.
+- Commits end with the session's attribution lines. Never put model names in commits.
+  Keep the user's email private.
+
+## Game rules (decided)
+
+- **Ragdoll only when dead.** While alive, bodies move with procedural animation.
+- Arms and legs have no health: voxels decide. A limb works until its hand/foot end is cut off
+  or it is cut through above the elbow/knee (then it's a stump); empty = gone.
+  Only head and torso have health (player 30/100, creature 90/300); either reaching 0 kills.
+- Each arm/leg is two voxel segments (upper + lower) joined at an elbow/knee.
+- Dead bodies and loose pieces stay cuttable.
+- Movement depends on limbs left: walk (2 legs), hop (1 leg, costs stamina), crawl (arms
+  only), wriggle (none). Walk 5 m/s, run (Shift) 7 m/s, crouch (C) 2.5 m/s.
+- Small ledges up to 0.35 m are stepped up automatically (0.15 m crawling); only level
+  geometry, never loose parts or items.
+- Weapons: fist, headbutt, stick, knife, sword, bow, automatic rifle (30 rounds, T reloads).
+- Keys: WASD, Shift run, Space jump, C crouch (Ctrl too in desktop builds; never Ctrl in the
+  browser, Ctrl+W closes the tab), V first/third person, LMB attack, E pick up, Q drop,
+  T reload. Debug: 1–5 cut limbs, K die, R reset level.
+- Not now: multiplayer, bleeding effects.
+
+## Tools and commands
+
+- Godot 4.8 at `/opt/godot/godot` (GDScript, gl_compatibility renderer, physics 60 Hz),
+  with export templates in `~/.local/share/godot/export_templates/4.8.stable`.
+  If missing in a new container, download `Godot_v4.8-stable_linux.x86_64.zip` and
+  `Godot_v4.8-stable_export_templates.tpz` from github.com/godotengine/godot/releases.
+- Tests: `./run_tests.sh [filter]` (filter = part of a test file name). Headless; engine
+  errors fail tests. The full suite takes about 3 minutes; run it in the background or
+  redirect the output to a file and read the tail.
+- Web build: `tools/export_web.sh` → `build/web` (git-ignored). The .pck is shipped
+  base64-encoded inside `index.pck.js`.
+- Publish the playable build: the claude-artifacts `publish_files` tool with only
+  `build/web/index.html` and `build/web/index.pck.js`, to the artifact with slug
+  `4dd3a1fc-5d32-4169-80b7-da0d17b1bd2b` (get its current version with `get_artifact` first).
+  Link: https://claude.ai/artifact/AcQHoz8NDauKvCvW7VyMZU
+- Visual check: serve `build/web` with `python3 -m http.server 8765`, screenshot with
+  Playwright Chromium launched with `--use-gl=angle --use-angle=swiftshader
+  --enable-unsafe-swiftshader`. It runs at 1–7 fps, so you only get single frames.
+  Stop the server afterwards.
+- Physics layers: 1 world, 2 characters, 4 debris, 8 hitboxes. Voxel size 0.05 m.
+
+## Where things are
+
+- `scripts/body/` — LimbBody (state), BodyRig (voxel parts, wounds, ragdoll), VoxelGrid,
+  VoxelMesher, VoxelPart, ProceduralAnim, LimbMover (movement + step-up), Stamina.
+- `scripts/combat/` — Attack (hit rays), Wound (cut shapes), Arrow.
+- `scripts/player/player.gd`, `scripts/creature/creature.gd`, `scripts/items/`,
+  `scripts/ui/hud.gd`, `scripts/world/room_builder.gd`, `scripts/main.gd` (test level).
+- `docs/specs/` designs, `docs/plans/` plans, `tests/` one file per area.
+
+## Open items
+
+- With 18 creatures, headless timing shows ~23 ms per frame of game logic (TIME_PROCESS).
+  It was already there before the knees/elbows work and has not been investigated: find out
+  if it is real before adding more creatures. Physics is ~5.4 ms.
+- A severed leg cut again at the knee keeps its shin attached to the thigh piece.
+- Colliders of carved parts keep their original box size.
+- Debug keys 1–5 cut whole limbs off at the joint.
+- Arrows stuck in a piece vanish when that piece is cut to dust.
+- The rifle is held in one hand (no two-handed pose).
+- The GitHub repository is public; the user hasn't said whether to make it private.
