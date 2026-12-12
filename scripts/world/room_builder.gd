@@ -1,6 +1,6 @@
 class_name RoomBuilder
 extends RefCounted
-## Builds the grey-box test room in code: floor, walls, crates, a ramp, one dim main light and fog.
+## Builds the grey-box test room in code: floor, walls, crates, a ramp, dim lights and fog.
 
 static func _box(parent: Node3D, size: Vector3, pos: Vector3, color: Color, rot := Vector3.ZERO) -> StaticBody3D:
 	var sb := StaticBody3D.new()
@@ -40,17 +40,25 @@ static func build(parent: Node3D) -> void:
 
 	var sun := DirectionalLight3D.new()
 	sun.rotation = Vector3(deg_to_rad(-60), deg_to_rad(30), 0)
-	sun.light_energy = 0.6
+	sun.light_energy = 0.35
 	sun.light_color = Color(0.7, 0.75, 0.9)
 	sun.shadow_enabled = true
 	parent.add_child(sun)
+	for p in [Vector3(-4, 3.2, 3), Vector3(5, 3.2, -2), Vector3(0, 3.2, -7)]:
+		var o := OmniLight3D.new()
+		o.position = p
+		o.omni_range = 9.0
+		o.light_energy = 1.3
+		o.light_color = Color(1.0, 0.82, 0.6)
+		o.shadow_enabled = true
+		parent.add_child(o)
 
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
 	env.background_color = Color(0.03, 0.03, 0.04)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(0.25, 0.28, 0.35)
-	env.ambient_light_energy = 0.8
+	env.ambient_light_energy = 0.6
 	env.fog_enabled = true
 	env.fog_light_color = Color(0.08, 0.09, 0.11)
 	env.fog_density = 0.04
