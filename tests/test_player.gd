@@ -5,6 +5,7 @@ var player: Player
 
 func _setup() -> void:
 	main = load("res://scenes/main.tscn").instantiate()
+	main.spawn_creature = false
 	add_node(main)
 	player = main.player
 	await frames(20) # settle on floor

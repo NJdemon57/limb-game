@@ -1,0 +1,98 @@
+extends TestCase
+
+var player: Player
+var creature: Creature
+
+func _setup(creature_pos := Vector3(0, 0.05, -4)) -> void:
+	var world := Node3D.new()
+	add_node(world)
+	RoomBuilder.build(world)
+	player = Player.new()
+	player.position = Vector3(0, 0.05, 4)
+	world.add_child(player)
+	creature = Creature.new()
+	creature.position = creature_pos
+	creature.target = player
+	world.add_child(creature)
+	await frames(10)
+
+func _flat_dist() -> float:
+	var d := creature.global_position - player.global_position
+	d.y = 0
+	return d.length()
+
+func _total_hp(b: LimbBody) -> float:
+	var t := 0.0
+	for l in LimbBody.LIMBS: t += b.hp(l)
+	return t
+
+func test_creature_approaches_player() -> void:
+	await _setup()
+	var d0 := _flat_dist()
+	await frames(90)
+	assert_true(_flat_dist() < d0 - 3.0, "%f -> %f" % [d0, _flat_dist()])
+
+func test_creature_slower_without_legs() -> void:
+	await _setup()
+	var d0 := _flat_dist()
+	await frames(60)
+	var full := d0 - _flat_dist()
+	cleanup(); await frames(2)
+	await _setup()
+	creature.body.remove_limb("leg_l"); creature.body.remove_limb("leg_r")
+	d0 = _flat_dist()
+	await frames(60)
+	var crawl := d0 - _flat_dist()
+	assert_true(crawl > 0.2, "crawler still moves: %f" % crawl)
+	assert_true(crawl < full * 0.5, "crawl %f vs full %f" % [crawl, full])
+
+func test_wriggle_creature_still_approaches() -> void:
+	await _setup()
+	for l in ["arm_l", "arm_r", "leg_l", "leg_r"]: creature.body.remove_limb(l)
+	var d0 := _flat_dist()
+	for i in 240:
+		await tree.physics_frame
+		assert_true(absf(creature.global_position.y) < 0.5, "y=%f" % creature.global_position.y)
+		if not failures.is_empty(): return
+	assert_true(_flat_dist() < d0 - 0.5, "%f -> %f" % [d0, _flat_dist()])
+
+func test_creature_damages_player_limb() -> void:
+	await _setup(Vector3(0, 0.05, 2.8))
+	await frames(150)
+	assert_true(_total_hp(player.body) < 310.0, str(_total_hp(player.body)))
+
+func test_creature_dies_to_ragdoll() -> void:
+	await _setup()
+	creature.body.kill()
+	await frames(2)
+	assert_false(creature.rig.is_live_visible())
+	assert_true(tree.get_nodes_in_group("debris").size() >= 6)
+
+func test_creature_stops_on_dead_target() -> void:
+	await _setup()
+	player.body.kill()
+	await frames(60)
+	var v := creature.velocity
+	v.y = 0
+	assert_true(v.length() < 0.2, str(v))
+
+func test_player_can_sever_creature_limb() -> void:
+	await _setup(Vector3(0, 0.05, 2.5))
+	creature.target = null
+	await frames(5)
+	var hit := Attack.melee(player, Vector3(-0.17, 0.4, 3.5), Vector3.FORWARD, 2.0, 60.0, player.body)
+	assert_true(hit.begins_with("leg"), hit)
+	assert_eq(creature.body.leg_count(), 1)
+
+func test_creature_is_hunched() -> void:
+	await _setup()
+	creature.target = null
+	await frames(60)
+	assert_true(creature.rig.part("torso").rotation.x < -0.3, str(creature.rig.part("torso").rotation))
+
+func test_main_spawns_creature_hunting_player() -> void:
+	var main: Node3D = load("res://scenes/main.tscn").instantiate()
+	add_node(main)
+	await frames(2)
+	assert_true(main.creature != null)
+	assert_true(main.creature.target == main.player)

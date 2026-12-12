@@ -2,14 +2,13 @@ class_name Player
 extends CharacterBody3D
 ## Third-person player whose movement and actions depend on which limbs it still has.
 
-const GRAVITY := 14.0
 const MOUSE_SENS := 0.003
-const PUSH := 0.8
 
 var body := LimbBody.new()
 var hands := Hands.new(body)
 var rig: BodyRig
 var anim := ProceduralAnim.new()
+var mover := LimbMover.new()
 var spawn_point := Vector3.ZERO
 
 var _shape: CollisionShape3D
@@ -18,7 +17,6 @@ var _cam_pivot: Node3D
 var _cam: Camera3D
 var _yaw := 0.0
 var _pitch := -0.2
-var _hop_timer := 0.0
 var _held_visual: Node3D
 var _held_visual_key := ""
 var _attack_cd := 0.0
@@ -110,39 +108,11 @@ func _debug_keys() -> void:
 
 func _move(delta: float) -> void:
 	var mode := body.locomotion_mode()
-	var prof := Locomotion.profile(mode)
 	var input := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
 	var dir := (Basis(Vector3.UP, _yaw) * Vector3(input.x, 0, input.y))
 	dir.y = 0
 	if dir.length() > 1.0: dir = dir.normalized()
-	if not is_on_floor():
-		velocity.y -= GRAVITY * delta
-	var horiz := Vector3(velocity.x, 0, velocity.z)
-	match mode:
-		Locomotion.Mode.WALK:
-			horiz = horiz.move_toward(dir * prof.speed, (30.0 if is_on_floor() else 8.0) * delta)
-			if is_on_floor() and Input.is_action_just_pressed("jump"):
-				velocity.y = prof.jump_velocity
-		Locomotion.Mode.HOP:
-			if is_on_floor():
-				_hop_timer -= delta  # recovery between hops only counts on the ground
-				horiz = horiz.move_toward(Vector3.ZERO, 25.0 * delta)
-				if Input.is_action_just_pressed("jump"):
-					velocity.y = prof.jump_velocity
-					horiz = dir * prof.speed * 1.4
-					_hop_timer = prof.hop_interval
-				elif dir.length() > 0.1 and _hop_timer <= 0.0:
-					velocity.y = 2.6
-					horiz = dir * prof.speed * 1.75
-					_hop_timer = prof.hop_interval
-		_:
-			# crawling surges with each arm pull; wriggling is a slow steady squirm
-			var surge := 0.35 + 1.0 * absf(sin(anim.phase)) if mode == Locomotion.Mode.CRAWL else 1.0
-			horiz = horiz.move_toward(dir * prof.speed * surge, 10.0 * delta)
-	velocity.x = horiz.x
-	velocity.z = horiz.z
-	move_and_slide()
-	_push_debris()
+	var horiz := mover.step(self, delta, mode, dir, Input.is_action_just_pressed("jump"), anim.phase)
 	# face movement direction
 	if horiz.length() > 0.2:
 		var target_yaw := atan2(-horiz.x, -horiz.z)
@@ -165,15 +135,6 @@ func _move(delta: float) -> void:
 
 func _follow_camera(target: Vector3, delta: float) -> void:
 	_cam_pivot.global_position = _cam_pivot.global_position.lerp(target, 1.0 - exp(-12.0 * delta))
-
-func _push_debris() -> void:
-	for i in get_slide_collision_count():
-		var c := get_slide_collision(i)
-		var rb := c.get_collider() as RigidBody3D
-		if rb:
-			var push_dir := -c.get_normal()
-			push_dir.y = maxf(push_dir.y, 0.0)
-			rb.apply_impulse(push_dir * PUSH, c.get_position() - rb.global_position)
 
 func _ragdoll_torso_pos() -> Vector3:
 	for d in get_tree().get_nodes_in_group("debris"):

@@ -1,8 +1,10 @@
 extends Node3D
-## Test level: builds the room, spawns the player, items and HUD.
+## Test level: builds the room, spawns the player, a creature, items and HUD.
 
 var player: Player
 var hud: Hud
+var creature: Creature
+var spawn_creature := true
 
 func _ready() -> void:
 	RoomBuilder.build(self)
@@ -12,6 +14,12 @@ func _ready() -> void:
 	add_child(player)
 	Pickup.spawn(self, ItemData.bow(), Vector3(2, 0.6, 2))
 	Pickup.spawn(self, ItemData.stick(), Vector3(-2, 0.3, 2))
+	if spawn_creature:
+		creature = Creature.new()
+		creature.name = "Creature"
+		creature.position = Vector3(-7, 0.05, -7)
+		creature.target = player
+		add_child(creature)
 	hud = Hud.new()
 	hud.target = player
 	add_child(hud)

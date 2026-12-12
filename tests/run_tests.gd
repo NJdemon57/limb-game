@@ -8,6 +8,8 @@ func _run() -> void:
 	var filter := ""
 	for a in OS.get_cmdline_user_args():
 		filter = a
+	var logger = load("res://tests/error_logger.gd").new()
+	OS.add_logger(logger)
 	var failed := 0
 	var passed := 0
 	var files: Array[String] = []
@@ -32,6 +34,8 @@ func _run() -> void:
 			await t.call(name)
 			t.cleanup()
 			await physics_frame
+			for e in logger.take():
+				t.failures.append("engine error: " + e)
 			if t.failures.is_empty():
 				passed += 1
 				print("PASS %s::%s" % [f, name])

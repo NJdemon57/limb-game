@@ -1,0 +1,52 @@
+class_name LimbMover
+extends RefCounted
+## Moves a CharacterBody3D according to its locomotion mode (walk, hop, crawl, wriggle).
+## Shared by Player and Creature so both move by the same rules.
+
+const GRAVITY := 14.0
+const PUSH := 0.8
+
+var hop_timer := 0.0
+
+## dir: desired horizontal direction (length 0..1). Returns the horizontal velocity used.
+func step(cb: CharacterBody3D, delta: float, mode: int, dir: Vector3, jump: bool, anim_phase: float, speed_mult := 1.0) -> Vector3:
+	var prof := Locomotion.profile(mode)
+	var speed: float = prof.speed * speed_mult
+	if not cb.is_on_floor():
+		cb.velocity.y -= GRAVITY * delta
+	var horiz := Vector3(cb.velocity.x, 0, cb.velocity.z)
+	match mode:
+		Locomotion.Mode.WALK:
+			horiz = horiz.move_toward(dir * speed, (30.0 if cb.is_on_floor() else 8.0) * delta)
+			if cb.is_on_floor() and jump:
+				cb.velocity.y = prof.jump_velocity
+		Locomotion.Mode.HOP:
+			if cb.is_on_floor():
+				hop_timer -= delta  # recovery between hops only counts on the ground
+				horiz = horiz.move_toward(Vector3.ZERO, 25.0 * delta)
+				if jump:
+					cb.velocity.y = prof.jump_velocity
+					horiz = dir * speed * 1.4
+					hop_timer = prof.hop_interval
+				elif dir.length() > 0.1 and hop_timer <= 0.0:
+					cb.velocity.y = 2.6
+					horiz = dir * speed * 1.75
+					hop_timer = prof.hop_interval
+		_:
+			# crawling surges with each arm pull; wriggling is a slow steady squirm
+			var surge := 0.35 + 1.0 * absf(sin(anim_phase)) if mode == Locomotion.Mode.CRAWL else 1.0
+			horiz = horiz.move_toward(dir * speed * surge, 10.0 * delta)
+	cb.velocity.x = horiz.x
+	cb.velocity.z = horiz.z
+	cb.move_and_slide()
+	_push_debris(cb)
+	return horiz
+
+func _push_debris(cb: CharacterBody3D) -> void:
+	for i in cb.get_slide_collision_count():
+		var c := cb.get_slide_collision(i)
+		var rb := c.get_collider() as RigidBody3D
+		if rb:
+			var push_dir := -c.get_normal()
+			push_dir.y = maxf(push_dir.y, 0.0)
+			rb.apply_impulse(push_dir * PUSH, c.get_position() - rb.global_position)
