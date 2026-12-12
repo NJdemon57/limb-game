@@ -1,6 +1,6 @@
 class_name BodyRig
 extends Node3D
-## Builds a voxel-looking body from box parts, poses it, drops severed limbs as
+## Builds a body from voxel parts, poses it, carves wounds into it, drops severed pieces as
 ## physics objects and turns the whole body into a jointed ragdoll on death.
 ##
 ## Layout (local space, feet at y=0, facing -Z):
@@ -12,7 +12,8 @@ const LAYER_WORLD := 1
 const LAYER_CHARACTERS := 2
 const LAYER_DEBRIS := 4
 const LAYER_HITBOX := 8
-const VOXEL := 0.1
+const VOXEL := 0.05
+const MIN_PIECE := 4  # loose pieces smaller than this many voxels are dropped as dust
 
 @export var color := Color(0.55, 0.6, 0.65)
 ## Part sizes. Override keys to change proportions (creature uses this).
@@ -20,14 +21,13 @@ const VOXEL := 0.1
 	"torso": Vector3(0.6, 0.7, 0.35),
 	"head": Vector3(0.4, 0.4, 0.4),
 	"arm": Vector3(0.2, 0.7, 0.2),
-	"leg": Vector3(0.24, 0.8, 0.24),
+	"leg": Vector3(0.25, 0.8, 0.25),
 }
 
 var body: LimbBody
 var _root: Node3D
 var _parts := {}        # limb -> pivot Node3D
 var _mesh_offset := {}  # limb -> Vector3 offset of the mesh from its pivot
-var _material: StandardMaterial3D
 
 func _size(key: String) -> Vector3:
 	return proportions[key]
@@ -48,7 +48,6 @@ func build(b: LimbBody) -> void:
 	if _root:
 		_root.queue_free()
 	_parts.clear()
-	_material = _make_material(color)
 	_root = Node3D.new()
 	_root.name = "Root"
 	add_child(_root)
@@ -76,41 +75,23 @@ func _add_part(limb: String, parent: Node3D, pivot_pos: Vector3, mesh_off: Vecto
 	pivot.name = limb
 	pivot.position = pivot_pos
 	parent.add_child(pivot)
-	var mi := _make_mesh(size, limb)
-	mi.position = mesh_off
-	pivot.add_child(mi)
-	var area := Area3D.new()
-	area.name = "Hitbox"
-	area.collision_layer = LAYER_HITBOX
-	area.collision_mask = 0
-	area.monitoring = false
-	area.set_meta("limb", limb)
-	area.set_meta("owner_body", body)
-	area.set_meta("rig", self)
-	var cs := CollisionShape3D.new()
-	var shape := BoxShape3D.new()
-	shape.size = size
-	cs.shape = shape
-	cs.position = mesh_off
-	area.add_child(cs)
-	pivot.add_child(area)
+	var cells := Vector3i((size / VOXEL).round())
+	var anchor := VoxelGrid.Anchor.NONE
+	if limb == "head":
+		anchor = VoxelGrid.Anchor.BOTTOM
+	elif limb != "torso":
+		anchor = VoxelGrid.Anchor.TOP
+	var vp := VoxelPart.new()
+	vp.setup(VoxelGrid.new(cells, anchor), limb, _part_color(limb), body, self)
+	vp.position = mesh_off
+	pivot.add_child(vp)
 	_parts[limb] = pivot
 	_mesh_offset[limb] = mesh_off
 
-func _make_mesh(size: Vector3, limb: String) -> MeshInstance3D:
-	var mi := MeshInstance3D.new()
-	mi.name = "Mesh"
-	var box := BoxMesh.new()
-	box.size = size
-	mi.mesh = box
-	var mat := _material
-	if limb == "head":
-		mat = _material.duplicate()
-		mat.albedo_color = color.lightened(0.15)
-	mi.material_override = mat
-	return mi
+func _part_color(limb: String) -> Color:
+	return color.lightened(0.15) if limb == "head" else color
 
-## Voxel look: per-voxel brightness noise, mapped in object space with nearest filtering.
+## Voxel-look texture for plain boxes (the room's crates): per-voxel brightness noise, mapped in object space with nearest filtering.
 static func _make_material(c: Color) -> StandardMaterial3D:
 	var img := Image.create(16, 16, false, Image.FORMAT_RGB8)
 	var rng := RandomNumberGenerator.new()
@@ -124,13 +105,74 @@ static func _make_material(c: Color) -> StandardMaterial3D:
 	mat.albedo_texture = ImageTexture.create_from_image(img)
 	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 	mat.uv1_triplanar = true
-	mat.uv1_scale = Vector3.ONE / (16.0 * VOXEL)
+	mat.uv1_scale = Vector3.ONE / (16.0 * 0.1)
 	mat.roughness = 0.9
 	return mat
 
 func part(l: String) -> Node3D:
 	var p = _parts.get(l)
 	return p if p and is_instance_valid(p) and not p.is_queued_for_deletion() else null
+
+func voxel_part(l: String) -> VoxelPart:
+	var p := part(l)
+	return p.get_node_or_null("Voxels") as VoxelPart if p else null
+
+## Carves a wound into a live part. Loose pieces fall as debris; the body learns if the
+## limb stopped working (hand/foot gone) or is gone entirely. Returns voxels removed.
+func apply_wound(l: String, point: Vector3, dir: Vector3, kind: int) -> int:
+	var vp := voxel_part(l)
+	if vp == null or not body.alive:
+		return 0
+	var before := vp.grid.count()
+	var pieces := vp.carve_world(point, dir, kind)
+	for piece in pieces:
+		var rb := spawn_piece(_spawn_parent(), piece, vp.piece_transform(piece), l, vp.color, get_parent())
+		if rb:
+			rb.linear_velocity = _owner_velocity()
+			rb.apply_central_impulse(dir.normalized() * 0.6)
+	var removed := before - vp.grid.count()
+	if vp.grid.count() == 0:
+		part(l).queue_free()
+		_parts.erase(l)
+		body.remove_limb(l)
+	elif not l in LimbBody.VITAL and not vp.grid.end_attached():
+		body.disable_limb(l)
+	return removed
+
+## A loose voxel piece as a physics object. Returns null for dust (too few voxels).
+static func spawn_piece(parent: Node, g: VoxelGrid, xform: Transform3D, l: String, c: Color, owner_node: Node) -> RigidBody3D:
+	if g.count() < MIN_PIECE:
+		return null
+	var rb := _debris_body(l, owner_node, g.count())
+	var vp := VoxelPart.new()
+	vp.setup(g, l, c, null, null)
+	vp.debris = rb
+	vp.hitbox.set_meta("owner_body", null)
+	rb.add_child(vp)
+	_add_box_collider(rb, g, Vector3.ZERO)
+	parent.add_child(rb)
+	rb.global_transform = xform
+	return rb
+
+static func _debris_body(l: String, owner_node: Node, cells: int) -> RigidBody3D:
+	var rb := RigidBody3D.new()
+	rb.name = "Debris_" + l
+	rb.collision_layer = LAYER_DEBRIS
+	rb.collision_mask = LAYER_WORLD | LAYER_CHARACTERS | LAYER_DEBRIS
+	rb.mass = clampf(cells / 300.0, 0.2, 3.0)
+	rb.set_meta("limb", l)
+	rb.set_meta("owner", owner_node)
+	rb.add_to_group("debris")
+	return rb
+
+static func _add_box_collider(rb: RigidBody3D, g: VoxelGrid, at: Vector3) -> void:
+	var cs := CollisionShape3D.new()
+	cs.name = "Shape"
+	var shape := BoxShape3D.new()
+	shape.size = Vector3(g.size) * VOXEL
+	cs.shape = shape
+	cs.position = at
+	rb.add_child(cs)
 
 func is_live_visible() -> bool:
 	return _root != null and is_instance_valid(_root) and _root.visible and not _root.is_queued_for_deletion()
@@ -152,32 +194,23 @@ func _owner_velocity() -> Vector3:
 	var o := get_parent()
 	return o.velocity if o is CharacterBody3D else Vector3.ZERO
 
-## Turns a live part into a free RigidBody3D in the world. Returns it.
+## Turns a live part into a free RigidBody3D in the world, keeping its carved voxels. Returns it.
 func _to_rigid(l: String) -> RigidBody3D:
 	var p := part(l)
-	if p == null:
+	var vp := voxel_part(l)
+	if p == null or vp == null:
 		return null
-	var size: Vector3 = _size(_kind(l))
-	var rb := RigidBody3D.new()
-	rb.name = "Debris_" + l
-	rb.collision_layer = LAYER_DEBRIS
-	rb.collision_mask = LAYER_WORLD | LAYER_CHARACTERS | LAYER_DEBRIS
-	rb.mass = 3.0 if l == "torso" else 1.0
-	rb.set_meta("limb", l)
-	rb.set_meta("owner", get_parent())
-	rb.add_to_group("debris")
-	var mi := MeshInstance3D.new()
-	mi.mesh = (p.get_node("Mesh") as MeshInstance3D).mesh
-	mi.material_override = (p.get_node("Mesh") as MeshInstance3D).material_override
-	mi.position = _mesh_offset[l]
-	rb.add_child(mi)
-	var cs := CollisionShape3D.new()
-	var shape := BoxShape3D.new()
-	shape.size = size
-	cs.shape = shape
-	cs.position = _mesh_offset[l]
-	rb.add_child(cs)
+	var rb := _debris_body(l, get_parent(), vp.grid.count())
+	if l == "torso":
+		rb.mass = 3.0
 	var xf := p.global_transform
+	vp.get_parent().remove_child(vp)
+	vp.rig = null
+	vp.debris = rb
+	vp.hitbox.set_meta("rig", null)
+	vp.position = _mesh_offset[l]
+	rb.add_child(vp)
+	_add_box_collider(rb, vp.grid, _mesh_offset[l])
 	_spawn_parent().add_child(rb)
 	rb.global_transform = xf
 	rb.linear_velocity = _owner_velocity()

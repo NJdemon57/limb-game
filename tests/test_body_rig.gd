@@ -101,3 +101,65 @@ func test_full_ragdoll_collapses_on_floor() -> void:
 		assert_true(torso.global_position.y < 0.8, "attempt %d: torso still at %f" % [attempt, torso.global_position.y])
 		cleanup()
 		await frames(2)
+
+# --- voxel parts ---
+
+func _limb_debris(l: String) -> Array:
+	return _debris("RigidBody3D").filter(func(b): return b.get_meta("limb") == l)
+
+## World point on the front (-Z) surface of a part, `cells_up` voxels above its centre
+## and `cells_side` voxels to the side.
+func _front(rig: BodyRig, l: String, cells_up := 0.0, cells_side := 0.0) -> Vector3:
+	var vp: VoxelPart = rig.voxel_part(l)
+	var half_z := vp.grid.size.z * BodyRig.VOXEL / 2.0
+	return vp.global_transform * Vector3(cells_side * BodyRig.VOXEL, cells_up * BodyRig.VOXEL, -half_z)
+
+func test_parts_are_voxel() -> void:
+	var p := _make()
+	assert_eq(p[1].voxel_part("arm_l").grid.count(), 224)
+	assert_eq(p[1].voxel_part("leg_l").grid.size, Vector3i(5, 16, 5))
+	assert_eq(p[1].voxel_part("head").grid.anchor, VoxelGrid.Anchor.BOTTOM)
+
+func test_three_knife_slashes_sever_leg() -> void:
+	var p := _make()
+	var rig: BodyRig = p[1]
+	for i in 3:
+		rig.apply_wound("leg_r", _front(rig, "leg_r", 0.5), Vector3(0, 0, 1), Wound.Kind.KNIFE)
+	assert_eq(p[0].state("leg_r"), LimbBody.State.STUMP)
+	assert_eq(p[0].leg_count(), 1)
+	assert_eq(_limb_debris("leg_r").size(), 1)
+	assert_true(rig.part("leg_r") != null, "stump stays")
+
+func test_two_slashes_only_wound() -> void:
+	var p := _make()
+	var rig: BodyRig = p[1]
+	for i in 2:
+		rig.apply_wound("leg_r", _front(rig, "leg_r", 0.5), Vector3(0, 0, 1), Wound.Kind.KNIFE)
+	assert_eq(p[0].state("leg_r"), LimbBody.State.PRESENT)
+	assert_eq(rig.voxel_part("leg_r").grid.count(), 400 - 20)
+
+func test_off_centre_cut_keeps_leg() -> void:
+	var p := _make()
+	var rig: BodyRig = p[1]
+	for i in 3:
+		rig.apply_wound("leg_r", _front(rig, "leg_r", 0.5, 2.0), Vector3(0, 0, 1), Wound.Kind.KNIFE)
+	assert_eq(p[0].state("leg_r"), LimbBody.State.PRESENT)
+	assert_eq(_limb_debris("leg_r").size(), 0)
+
+func test_cut_at_hip_removes_leg() -> void:
+	var p := _make()
+	var rig: BodyRig = p[1]
+	for i in 2:
+		rig.apply_wound("leg_l", _front(rig, "leg_l", 7.5), Vector3(0, 0, 1), Wound.Kind.SWORD)
+	assert_eq(p[0].state("leg_l"), LimbBody.State.GONE)
+	assert_eq(rig.part("leg_l"), null)
+	assert_eq(_limb_debris("leg_l").size(), 1)
+
+func test_neck_cut_kills() -> void:
+	var p := _make()
+	var rig: BodyRig = p[1]
+	for i in 4:
+		if not p[0].alive: break
+		rig.apply_wound("head", _front(rig, "head", -3.5), Vector3(0, 0, 1), Wound.Kind.SWORD)
+	assert_false(p[0].alive)
+	assert_eq(_limb_debris("head").size(), 1)

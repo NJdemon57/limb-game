@@ -38,10 +38,10 @@ func _ready() -> void:
 	rig.name = "Rig"
 	rig.color = Color(0.32, 0.2, 0.2)
 	rig.proportions = {
-		"torso": Vector3(0.72, 0.75, 0.45),
-		"head": Vector3(0.42, 0.34, 0.52),
+		"torso": Vector3(0.7, 0.75, 0.45),
+		"head": Vector3(0.4, 0.35, 0.5),
 		"arm": Vector3(0.2, 1.1, 0.2),
-		"leg": Vector3(0.26, 0.75, 0.26),
+		"leg": Vector3(0.25, 0.75, 0.25),
 	}
 	add_child(rig)
 	rig.build(body)
@@ -114,8 +114,7 @@ func _strike() -> void:
 			if trig.part(l): limbs.append(l)
 	var aim := target.global_position + Vector3(0, 1.0, 0)
 	if not limbs.is_empty():
-		var hb: Area3D = trig.part(limbs.pick_random()).get_node("Hitbox")
-		aim = (hb.get_child(0) as Node3D).global_position
+		aim = trig.voxel_part(limbs.pick_random()).global_position
 	var chest := global_position + Vector3(0, 1.2 if body.leg_count() > 0 else 0.35, 0)
 	var dmg := ATTACK_DAMAGE if can_use_arms else ATTACK_DAMAGE * 0.5  # bite only
 	Attack.melee(self, chest, aim - chest, ATTACK_RAY, dmg, body)
