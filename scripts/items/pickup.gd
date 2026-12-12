@@ -57,9 +57,15 @@ static func make_visual(data: ItemData) -> Node3D:
 		var glow := StandardMaterial3D.new()
 		glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		glow.albedo_color = Color(0.55, 1.0, 0.45)
-		var mats := {"gun": metal, "grip": grip, "wood": wood, "steel": steel, "glow": glow}
+		var polymer := StandardMaterial3D.new()
+		polymer.albedo_color = Color(0.09, 0.09, 0.1)
+		polymer.roughness = 0.85
+		var rubber := StandardMaterial3D.new()
+		rubber.albedo_color = Color(0.05, 0.05, 0.05)
+		rubber.roughness = 1.0
+		var mats := {"gun": metal, "polymer": polymer, "rubber": rubber, "grip": grip, "wood": wood, "steel": steel, "glow": glow}
 		for pr in g.parts:
-			parts.append([pr[0], pr[1], mats.get(pr[2], metal)])
+			parts.append([pr[0], pr[1], mats.get(pr[2], metal), pr[3] if pr.size() > 3 else Vector3.ZERO])
 		# marked points the Gun component and the aiming use
 		for mark in [["Muzzle", g.muzzle], ["SightRear", g.sight_rear], ["SightFront", g.sight_front], ["Grip", g.grip]]:
 			var m := Marker3D.new()
@@ -78,5 +84,7 @@ static func make_visual(data: ItemData) -> Node3D:
 		mi.mesh = bm
 		mi.position = pr[1]
 		mi.material_override = pr[2] if pr.size() > 2 else wood
+		if pr.size() > 3:
+			mi.rotation = pr[3]
 		root.add_child(mi)
 	return root

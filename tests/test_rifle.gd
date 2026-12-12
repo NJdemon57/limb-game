@@ -64,10 +64,12 @@ func test_other_weapons_need_a_click_each() -> void:
 
 func test_rifle_holes_target() -> void:
 	await _setup()
+	player.set_first_person(true)  # the third-person camera sits off to the right of the body
 	var b := _target_ahead(4.0)
 	await frames(2)
 	var w := _rig.wholeness()
 	for i in 5:
+		player.gun.spread = 0.0  # about holes, not about aim
 		player.fire_gun()
 	assert_true(_rig.wholeness() < w, "shots landed: %f -> %f" % [w, _rig.wholeness()])
 
@@ -125,11 +127,12 @@ func test_recoil_raises_view_and_settles() -> void:
 
 func test_spread_grows_and_shrinks() -> void:
 	await _setup()
-	assert_near(player.gun.spread, 0.5, 0.01)
+	var g := GunData.by_id("rifle")
+	assert_near(player.gun.spread, g.spread_min, 0.01)
 	await _hold("attack", 1.0)
-	assert_true(player.gun.spread > 2.0 and player.gun.spread <= 3.0, "grows to about 3: %f" % player.gun.spread)
+	assert_true(player.gun.spread > g.spread_min + 2.0 and player.gun.spread <= g.spread_max, "grows: %f" % player.gun.spread)
 	await frames(60)
-	assert_near(player.gun.spread, 0.5, 0.05)
+	assert_near(player.gun.spread, g.spread_min, 0.05)
 
 func test_ammo_kept_on_drop_and_pickup() -> void:
 	await _setup()

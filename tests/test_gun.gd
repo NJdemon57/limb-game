@@ -67,6 +67,41 @@ func test_gun_model_marks_muzzle_and_sights() -> void:
 	assert_near(f.position.y, r.position.y, 0.005, "sight line runs straight along the gun")
 	v.free()
 
+func test_rifle_model_is_detailed() -> void:
+	var v := Pickup.make_visual(ItemData.rifle())
+	var boxes := 0
+	var angled := 0
+	var g := GunData.by_id("rifle")
+	for c in v.get_children():
+		if c is MeshInstance3D:
+			boxes += 1
+			if c.rotation.length() > 0.05: angled += 1
+			var half: Vector3 = (c.mesh as BoxMesh).size / 2.0
+			for axis in 3:
+				assert_true(absf(c.position[axis]) + half[axis] * 0.8 <= g.pickup_size[axis] / 2.0 + 0.01, "%s inside the pickup box" % c.position)
+	assert_true(boxes >= 25, "detailed: %d pieces" % boxes)
+	assert_true(angled >= 2, "angled grip and magazine: %d" % angled)
+	v.free()
+
+# --- spread: long range needs the sights ---
+
+## Sideways miss (m) at `dist` for a shot off by `deg`.
+func _miss(deg: float, dist: float) -> float:
+	return tan(deg_to_rad(deg)) * dist
+
+func test_hip_fire_is_too_wide_for_long_range() -> void:
+	var g := GunData.by_id("rifle")
+	# a torso is ~0.4 m wide: at 25 m a typical hip shot (half the cone) lands outside it
+	assert_true(_miss(g.spread_min / 2.0, 25.0) > 0.25, "hip at 25 m: %f m" % _miss(g.spread_min / 2.0, 25.0))
+	# close up hip fire still works
+	assert_true(_miss(g.spread_min / 2.0, 5.0) < 0.15, "hip at 5 m: %f m" % _miss(g.spread_min / 2.0, 5.0))
+
+func test_aimed_shots_reach_long_range() -> void:
+	var g := GunData.by_id("rifle")
+	var worst := _miss(g.spread_min * g.ads_spread, 25.0)
+	assert_true(worst < 0.15, "aimed first shot at 25 m: within %f m" % worst)
+	assert_true(_miss(g.spread_max * g.ads_spread, 25.0) < 0.3, "aimed, sustained")
+
 # --- flash and bullets ---
 
 func test_flash_at_the_muzzle_third_person() -> void:
