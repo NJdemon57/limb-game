@@ -324,8 +324,18 @@ func test_sprint_is_faster() -> void:
 	var walk := await _dist_walked(1.0)
 	main.reset_level(); await frames(20)
 	var run := await _run_dist(1.0)
-	assert_true(run > walk * 1.4, "run %f vs walk %f" % [run, walk])
+	assert_true(run > walk * 1.25, "run %f vs walk %f" % [run, walk])
 	assert_true(player.stamina.value < Stamina.MAX)
+
+func test_run_top_speed_is_7() -> void:
+	await _setup()
+	Input.action_press("sprint")
+	Input.action_press("move_forward")
+	await frames(60)
+	var v := Vector2(player.velocity.x, player.velocity.z).length()
+	Input.action_release("move_forward")
+	Input.action_release("sprint")
+	assert_near(v, 7.0, 0.1, "running speed")
 
 func test_sprint_runs_out() -> void:
 	await _setup()

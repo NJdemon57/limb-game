@@ -16,7 +16,7 @@ The player can run for short bursts by spending stamina, shown on a bar. A playe
 
 | Setting | Value |
 |---|---|
-| Run speed, two legs | 5 → 8 m/s (×1.6) |
+| Run speed, two legs | 5 → 7 m/s (×1.4) |
 | Run speed, crawling | ×1.5 |
 | Run speed, wriggling | no running |
 | Shift while hopping | nothing extra |

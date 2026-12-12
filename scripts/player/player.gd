@@ -3,9 +3,9 @@ extends CharacterBody3D
 ## Third-person player whose movement and actions depend on which limbs it still has.
 
 const MOUSE_SENS := 0.003
-## Running speed by movement mode: two legs 5 -> 8 m/s, crawling x1.5. Hopping has its own
+## Running speed by movement mode: two legs 5 -> 7 m/s, crawling x1.5. Hopping has its own
 ## fast hops (paid per hop) and wriggling can't run.
-const RUN_MULT := {Locomotion.Mode.WALK: 1.6, Locomotion.Mode.CRAWL: 1.5}
+const RUN_MULT := {Locomotion.Mode.WALK: 1.4, Locomotion.Mode.CRAWL: 1.5}
 const HOP_WAIT_FRESH := 0.5  # one-leg hops wait half as long while there is stamina
 const HOP_WAIT_TIRED := 3.0  # and three times as long when out of breath
 const PITCH_MIN_THIRD := -1.2
