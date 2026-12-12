@@ -33,6 +33,10 @@ the code and helps the user learn Godot.
 - Small ledges up to 0.35 m are stepped up automatically (0.15 m crawling); only level
   geometry, never loose parts or items.
 - Weapons: fist, headbutt, stick, knife, sword, bow, automatic rifle (30 rounds, T reloads).
+- Melee swings are timed (`scripts/combat/swing.gd`): the blow lands at the strike moment, not
+  on the click; slashes alternate sides. Hits make the struck part flinch from where it was hit
+  (`HitReaction` springs in BodyRig), shove and briefly stagger the body (`Wound.FEEL` per weapon),
+  and kick the player's camera. Dead bodies and loose pieces get a physical push.
 - Keys: WASD, Shift run, Space jump, C crouch (Ctrl too in desktop builds; never Ctrl in the
   browser, Ctrl+W closes the tab), V first/third person, LMB attack, E pick up, Q drop,
   T reload. Debug: 1–5 cut limbs, K die, R reset level.

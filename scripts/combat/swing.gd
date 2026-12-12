@@ -78,7 +78,7 @@ func pose(p: Dictionary, arm: String, elbow: String, aim: float, low: bool) -> v
 	match _p.style:
 		"slash":
 			if not p.has(arm): return
-			var raise := 2.9 if low else 1.5 + clampf(aim, -0.4, 0.6)
+			var raise := 2.9 if low else 1.7 + clampf(aim, -0.4, 0.6)
 			# centred on the body's middle line, not the shoulder, so the blow crosses the view
 			var yaw: float = 0.0 if low else s * float(_p.arc) * dir + INWARD * side
 			var target := Vector3(raise, yaw, 0)

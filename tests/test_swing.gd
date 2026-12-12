@@ -122,4 +122,4 @@ func test_blade_crosses_the_middle_of_the_view_at_the_strike() -> void:
 	var tip := player.camera().to_local(v.global_position - v.global_basis.z.normalized() * 0.5)
 	var down := rad_to_deg(atan2(-tip.y, -tip.z))
 	var side := rad_to_deg(atan2(absf(tip.x), -tip.z))
-	assert_true(tip.z < 0.0 and down < 18.0 and side < 25.0, "tip near the centre: %.0f deg down, %.0f sideways" % [down, side])
+	assert_true(tip.z < 0.0 and down < 12.0 and side < 25.0, "tip near the centre: %.0f deg down, %.0f sideways" % [down, side])
