@@ -5,6 +5,7 @@ extends Node3D
 
 var grid: VoxelGrid
 var limb := ""
+var segment := "upper"  # arms/legs: "upper" (upper arm, thigh) or "lower" (forearm, shin)
 var color := Color.WHITE
 var owner_body: LimbBody
 var rig: Node          # the live BodyRig, or null on debris

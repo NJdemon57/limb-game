@@ -94,9 +94,15 @@ func limb_color(l: String) -> Color:
 	var vp: VoxelPart = target.rig.voxel_part(l) if "rig" in target else null
 	if vp == null:
 		return GONE_COLOR if b.alive else WHOLE_COLOR
-	var lost := 1.0 - float(vp.grid.count()) / float(vp.grid.size.x * vp.grid.size.y * vp.grid.size.z)
+	var cells := vp.grid.count()
+	var full := vp.grid.size.x * vp.grid.size.y * vp.grid.size.z
+	var lvp: VoxelPart = target.rig.lower_voxel_part(l)
+	if lvp:
+		cells += lvp.grid.count()
+		full += lvp.grid.size.x * lvp.grid.size.y * lvp.grid.size.z
+	var lost := 1.0 - float(cells) / float(full)
 	if l in LimbBody.VITAL:
-		lost = maxf(lost, 1.0 - b.hp(l) / LimbBody.VITAL_HP[l])
+		lost = maxf(lost, 1.0 - b.hp(l) / b.max_hp[l])
 	return WHOLE_COLOR.lerp(WOUND_COLOR, clampf(lost * 3.0, 0.0, 1.0))
 
 func _update_stamina() -> void:

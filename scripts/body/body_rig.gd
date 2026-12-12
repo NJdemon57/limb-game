@@ -5,8 +5,9 @@ extends Node3D
 ##
 ## Layout (local space, feet at y=0, facing -Z):
 ##   root ─┬─ torso (pivot at hips) ─┬─ head (pivot at neck)
-##         │                         ├─ arm_l / arm_r (pivot at shoulders)
-##         └─ leg_l / leg_r (pivot at hips)
+##         │                         └─ arm_l / arm_r (pivot at shoulders) ── elbow ── forearm
+##         └─ leg_l / leg_r (pivot at hips) ── knee ── shin
+## Each arm/leg is two voxel segments; gameplay (LimbBody) still sees one limb.
 
 const LAYER_WORLD := 1
 const LAYER_CHARACTERS := 2
@@ -14,6 +15,11 @@ const LAYER_DEBRIS := 4
 const LAYER_HITBOX := 8
 const VOXEL := 0.05
 const MIN_PIECE := 4  # loose pieces smaller than this many voxels are dropped as dust
+## Pose keys for the middle joints -> the limb whose lower segment they bend.
+## Knees bend with -x (shin goes back), elbows with +x (forearm comes forward).
+const JOINTS := {"elbow_l": "arm_l", "elbow_r": "arm_r", "knee_l": "leg_l", "knee_r": "leg_r"}
+const KNEE_RANGE := Vector2(-140.0, 0.0)  # ragdoll hinge limits, degrees
+const ELBOW_RANGE := Vector2(0.0, 140.0)
 
 @export var color := Color(0.55, 0.6, 0.65)
 ## Part sizes. Override keys to change proportions (creature uses this).
@@ -28,6 +34,9 @@ var body: LimbBody
 var _root: Node3D
 var _parts := {}        # limb -> pivot Node3D
 var _mesh_offset := {}  # limb -> Vector3 offset of the mesh from its pivot
+var _lower := {}        # arm/leg -> elbow/knee pivot Node3D (child of the limb's pivot)
+var _lower_offset := {} # arm/leg -> offset of the lower segment's mesh from its pivot
+var _seg_len := {}      # arm/leg -> [upper length, lower length] in metres
 
 func _size(key: String) -> Vector3:
 	return proportions[key]
@@ -48,6 +57,7 @@ func build(b: LimbBody) -> void:
 	if _root:
 		_root.queue_free()
 	_parts.clear()
+	_lower.clear()
 	_root = Node3D.new()
 	_root.name = "Root"
 	add_child(_root)
@@ -60,15 +70,38 @@ func build(b: LimbBody) -> void:
 	var t: Node3D = _parts["torso"]
 	_add_part("head", t, Vector3(0, torso.y, 0), Vector3(0, _size("head").y / 2 + 0.02, 0), _size("head"))
 	var sx := torso.x / 2 + arm.x / 2 + 0.02
-	_add_part("arm_l", t, Vector3(-sx, torso.y - 0.05, 0), Vector3(0, -arm.y / 2 + 0.05, 0), arm)
-	_add_part("arm_r", t, Vector3(sx, torso.y - 0.05, 0), Vector3(0, -arm.y / 2 + 0.05, 0), arm)
+	_add_limb("arm_l", t, Vector3(-sx, torso.y - 0.05, 0), arm, 0.05)
+	_add_limb("arm_r", t, Vector3(sx, torso.y - 0.05, 0), arm, 0.05)
 	var lx := leg.x / 2 + 0.04
-	_add_part("leg_l", _root, Vector3(-lx, hip, 0), Vector3(0, -leg.y / 2, 0), leg)
-	_add_part("leg_r", _root, Vector3(lx, hip, 0), Vector3(0, -leg.y / 2, 0), leg)
+	_add_limb("leg_l", _root, Vector3(-lx, hip, 0), leg, 0.0)
+	_add_limb("leg_r", _root, Vector3(lx, hip, 0), leg, 0.0)
 	for l in LimbBody.LIMBS:
 		if not body.has_limb(l):
 			_parts[l].queue_free()
 			_parts.erase(l)
+			_lower.erase(l)
+
+## An arm or leg: an upper segment hanging from pivot_pos and a lower one hanging from the
+## elbow/knee at its end. Splits the limb's voxels in half (the lower gets any odd one).
+## top_ext: how far the upper segment reaches above its pivot (shoulders sit a bit low).
+func _add_limb(l: String, parent: Node3D, pivot_pos: Vector3, size: Vector3, top_ext: float) -> void:
+	var cells := Vector3i((size / VOXEL).round())
+	var up_cells := cells.y / 2
+	var up_len := up_cells * VOXEL
+	var low_len := (cells.y - up_cells) * VOXEL
+	_add_part(l, parent, pivot_pos, Vector3(0, -up_len / 2 + top_ext, 0), Vector3(size.x, up_len, size.z))
+	var joint := Node3D.new()
+	joint.name = l + "_lower"
+	joint.position = Vector3(0, -up_len + top_ext, 0)
+	_parts[l].add_child(joint)
+	var vp := VoxelPart.new()
+	vp.setup(VoxelGrid.new(Vector3i(cells.x, cells.y - up_cells, cells.z), VoxelGrid.Anchor.TOP), l, _part_color(l), body, self)
+	vp.segment = "lower"
+	vp.position = Vector3(0, -low_len / 2, 0)
+	joint.add_child(vp)
+	_lower[l] = joint
+	_lower_offset[l] = vp.position
+	_seg_len[l] = [up_len, low_len]
 
 func _add_part(limb: String, parent: Node3D, pivot_pos: Vector3, mesh_off: Vector3, size: Vector3) -> void:
 	var pivot := Node3D.new()
@@ -113,31 +146,110 @@ func part(l: String) -> Node3D:
 	var p = _parts.get(l)
 	return p if p and is_instance_valid(p) and not p.is_queued_for_deletion() else null
 
+## The upper segment for arms/legs (the whole part for head and torso).
 func voxel_part(l: String) -> VoxelPart:
 	var p := part(l)
 	return p.get_node_or_null("Voxels") as VoxelPart if p else null
 
-## Carves a wound into a live part. Loose pieces fall as debris; the body learns if the
-## limb stopped working (hand/foot gone) or is gone entirely. Returns voxels removed.
+## Elbow/knee pivot of an arm/leg, or null (no such joint, or the lower segment is gone).
+func lower(l: String) -> Node3D:
+	var p = _lower.get(l)
+	return p if p and is_instance_valid(p) and not p.is_queued_for_deletion() else null
+
+## Forearm/shin, or null.
+func lower_voxel_part(l: String) -> VoxelPart:
+	var p := lower(l)
+	return p.get_node_or_null("Voxels") as VoxelPart if p else null
+
+func segment_length(l: String, lower_seg: bool) -> float:
+	return _seg_len[l][1 if lower_seg else 0] if _seg_len.has(l) else 0.0
+
+## World position of the far end of an arm/leg: the hand or foot, or the stump's end.
+func hand_point(l: String) -> Vector3:
+	var lp := lower(l)
+	if lp:
+		return lp.to_global(Vector3(0, -segment_length(l, true), 0))
+	var p := part(l)
+	if p == null:
+		return Vector3.ZERO
+	var top_ext: float = _mesh_offset[l].y + segment_length(l, false) / 2.0
+	return p.to_global(Vector3(0, -segment_length(l, false) + top_ext, 0))
+
+## Carves a wound into a live limb's upper segment (the whole head/torso). See apply_wound_part.
 func apply_wound(l: String, point: Vector3, dir: Vector3, kind: int) -> int:
-	var vp := voxel_part(l)
-	if vp == null or not body.alive:
+	return apply_wound_part(voxel_part(l), point, dir, kind)
+
+## Carves a wound into the live segment that was hit. Loose pieces fall as debris; the body
+## learns if the limb stopped working (hand/foot gone, or cut through above the elbow/knee)
+## or is gone entirely. A cut that frees the elbow/knee drops the lower segment together with
+## the piece it hangs from. Returns voxels removed.
+func apply_wound_part(vp: VoxelPart, point: Vector3, dir: Vector3, kind: int) -> int:
+	if vp == null or not is_instance_valid(vp) or vp.rig != self or not body.alive:
 		return 0
+	var l := vp.limb
 	var before := vp.grid.count()
 	var pieces := vp.carve_world(point, dir, kind)
+	var knee_piece: RigidBody3D = null
 	for piece in pieces:
 		var rb := spawn_piece(_spawn_parent(), piece, vp.piece_transform(piece), l, vp.color, get_parent())
 		if rb:
 			rb.linear_velocity = _owner_velocity()
 			rb.apply_central_impulse(dir.normalized() * 0.6)
+			if _holds_bottom(piece):
+				knee_piece = rb
 	var removed := before - vp.grid.count()
+	if vp.segment == "lower":
+		if vp.grid.count() == 0:
+			lower(l).queue_free()
+			_lower.erase(l)
+			body.disable_limb(l)
+		elif not vp.grid.end_attached():
+			body.disable_limb(l)
+		return removed
+	if lower(l) and not vp.grid.end_attached(1):
+		_drop_lower(l, knee_piece)
 	if vp.grid.count() == 0:
 		part(l).queue_free()
 		_parts.erase(l)
+		_lower.erase(l)
 		body.remove_limb(l)
-	elif not l in LimbBody.VITAL and not vp.grid.end_attached():
+	elif not l in LimbBody.VITAL and lower(l) == null:
 		body.disable_limb(l)
 	return removed
+
+## True if a loose piece holds voxels from its part's bottom row (the elbow/knee row).
+static func _holds_bottom(piece: VoxelGrid) -> bool:
+	if piece.offset.y != 0:
+		return false
+	for z in piece.size.z:
+		if piece.row(0, z) != 0:
+			return true
+	return false
+
+## The forearm/shin comes off: it joins the loose piece it hangs from, or falls on its own.
+func _drop_lower(l: String, into: RigidBody3D) -> void:
+	var lvp := lower_voxel_part(l)
+	if lvp:
+		if into == null or not is_instance_valid(into):
+			into = _debris_body(l, get_parent(), 0)
+			_spawn_parent().add_child(into)
+			into.global_transform = lvp.global_transform
+			into.linear_velocity = _owner_velocity()
+		_move_into(lvp, into)
+	lower(l).queue_free()
+	_lower.erase(l)
+
+## Moves a voxel part into a debris body, where it is now, with its own box collider.
+static func _move_into(vp: VoxelPart, rb: RigidBody3D) -> void:
+	var xf := vp.global_transform
+	vp.get_parent().remove_child(vp)
+	vp.rig = null
+	vp.debris = rb
+	vp.hitbox.set_meta("rig", null)
+	rb.add_child(vp)
+	vp.global_transform = xf
+	_add_box_collider(rb, vp, vp.transform)
+	rb.mass = clampf(rb.mass + vp.grid.count() / 300.0, 0.2, 3.0)
 
 ## How much of the body is left: live voxels plus head and torso health. Drops on any hit.
 func wholeness() -> float:
@@ -145,10 +257,13 @@ func wholeness() -> float:
 	for l in _parts:
 		var vp := voxel_part(l)
 		if vp: t += vp.grid.count()
+		var lvp := lower_voxel_part(l)
+		if lvp: t += lvp.grid.count()
 	return t
 
 ## Carves a dead body's part or a loose piece. Pieces that come loose fall on their own;
-## a piece left with too few voxels is removed. Never changes the dead body's state.
+## a piece left with too few voxels is removed. A ragdoll upper arm/thigh cut through at the
+## elbow/knee lets go of its forearm/shin. Never changes the dead body's state.
 static func carve_debris(vp: VoxelPart, point: Vector3, dir: Vector3, kind: int) -> void:
 	if vp == null or not is_instance_valid(vp) or vp.debris == null:
 		return
@@ -161,8 +276,26 @@ static func carve_debris(vp: VoxelPart, point: Vector3, dir: Vector3, kind: int)
 		if np:
 			np.linear_velocity = rb.linear_velocity
 			np.apply_central_impulse(dir.normalized() * 0.4)
-	if vp.grid.count() < MIN_PIECE:
+	if vp.segment == "upper" and rb.has_meta("lower_hinge") and not vp.grid.end_attached(1):
+		_release_hinge(rb)
+	if vp.grid.count() >= MIN_PIECE:
+		return
+	# a body holding two segments keeps going while the other one is still there
+	var others := rb.get_children().filter(func(c): return c is VoxelPart and c != vp and not c.is_queued_for_deletion() and c.grid.count() >= MIN_PIECE)
+	if others.is_empty():
+		_release_hinge(rb)
 		rb.queue_free()
+	else:
+		var cs = vp.get_meta("collider") if vp.has_meta("collider") else null
+		if cs and is_instance_valid(cs): cs.queue_free()
+		vp.queue_free()
+
+static func _release_hinge(rb: RigidBody3D) -> void:
+	if not rb.has_meta("lower_hinge"):
+		return
+	var j = rb.get_meta("lower_hinge")
+	if j and is_instance_valid(j): j.queue_free()
+	rb.remove_meta("lower_hinge")
 
 ## A loose voxel piece as a physics object. Returns null for dust (too few voxels).
 static func spawn_piece(parent: Node, g: VoxelGrid, xform: Transform3D, l: String, c: Color, owner_node: Node) -> RigidBody3D:
@@ -174,7 +307,7 @@ static func spawn_piece(parent: Node, g: VoxelGrid, xform: Transform3D, l: Strin
 	vp.debris = rb
 	vp.hitbox.set_meta("owner_body", null)
 	rb.add_child(vp)
-	_add_box_collider(rb, g, Vector3.ZERO)
+	_add_box_collider(rb, vp, Transform3D())
 	parent.add_child(rb)
 	rb.global_transform = xform
 	return rb
@@ -190,14 +323,15 @@ static func _debris_body(l: String, owner_node: Node, cells: int) -> RigidBody3D
 	rb.add_to_group("debris")
 	return rb
 
-static func _add_box_collider(rb: RigidBody3D, g: VoxelGrid, at: Vector3) -> void:
+static func _add_box_collider(rb: RigidBody3D, vp: VoxelPart, at: Transform3D) -> void:
 	var cs := CollisionShape3D.new()
 	cs.name = "Shape"
 	var shape := BoxShape3D.new()
-	shape.size = Vector3(g.size) * VOXEL
+	shape.size = Vector3(vp.grid.size) * VOXEL
 	cs.shape = shape
-	cs.position = at
+	cs.transform = at
 	rb.add_child(cs)
+	vp.set_meta("collider", cs)
 
 func is_live_visible() -> bool:
 	return _root != null and is_instance_valid(_root) and _root.visible and not _root.is_queued_for_deletion()
@@ -207,7 +341,7 @@ func set_animation_pose(pose: Dictionary) -> void:
 		return
 	_root.position = pose.get("root_offset", Vector3.ZERO)
 	for l in pose:
-		var p := part(l)
+		var p := lower(JOINTS[l]) if JOINTS.has(l) else part(l)
 		if p:
 			p.rotation = pose[l]
 
@@ -220,7 +354,9 @@ func _owner_velocity() -> Vector3:
 	return o.velocity if o is CharacterBody3D else Vector3.ZERO
 
 ## Turns a live part into a free RigidBody3D in the world, keeping its carved voxels. Returns it.
-func _to_rigid(l: String) -> RigidBody3D:
+## with_lower: an arm/leg's forearm/shin goes into the same body (a severed limb), else it
+## stays on its pivot (the ragdoll gives it its own body).
+func _to_rigid(l: String, with_lower := true) -> RigidBody3D:
 	var p := part(l)
 	var vp := voxel_part(l)
 	if p == null or vp == null:
@@ -235,10 +371,41 @@ func _to_rigid(l: String) -> RigidBody3D:
 	vp.hitbox.set_meta("rig", null)
 	vp.position = _mesh_offset[l]
 	rb.add_child(vp)
-	_add_box_collider(rb, vp.grid, _mesh_offset[l])
+	_add_box_collider(rb, vp, Transform3D(Basis(), _mesh_offset[l]))
 	_spawn_parent().add_child(rb)
 	rb.global_transform = xf
 	rb.linear_velocity = _owner_velocity()
+	var lvp := lower_voxel_part(l)
+	if with_lower and lvp:
+		_move_into(lvp, rb)
+	return rb
+
+## The ragdoll's forearm/shin as its own body, hinged to its upper segment at the elbow/knee.
+func _lower_to_rigid(l: String, upper_rb: RigidBody3D) -> RigidBody3D:
+	var lp := lower(l)
+	var lvp := lower_voxel_part(l)
+	if lp == null or lvp == null:
+		return null
+	var rb := _debris_body(l, get_parent(), 0)
+	_spawn_parent().add_child(rb)
+	rb.global_transform = lp.global_transform
+	rb.linear_velocity = _owner_velocity()
+	_move_into(lvp, rb)
+	var j := HingeJoint3D.new()
+	j.add_to_group("debris")
+	j.set_meta("owner", get_parent())
+	_spawn_parent().add_child(j)
+	# the hinge turns around its local Z: line that up with the limb's sideways (X) axis
+	var x := lp.global_basis.x.normalized()
+	j.global_transform = Transform3D(Basis(Quaternion(Vector3.BACK, x)), lp.global_position)
+	var r: Vector2 = KNEE_RANGE if l.begins_with("leg") else ELBOW_RANGE
+	j.set_flag(HingeJoint3D.FLAG_USE_LIMIT, true)
+	# the hinge measures its angle the opposite way to our pose rotation about X: mirror it
+	j.set_param(HingeJoint3D.PARAM_LIMIT_LOWER, deg_to_rad(-r.y))
+	j.set_param(HingeJoint3D.PARAM_LIMIT_UPPER, deg_to_rad(-r.x))
+	j.node_a = j.get_path_to(upper_rb)
+	j.node_b = j.get_path_to(rb)
+	upper_rb.set_meta("lower_hinge", j)
 	return rb
 
 func detach(l: String) -> RigidBody3D:
@@ -253,6 +420,7 @@ func detach(l: String) -> RigidBody3D:
 	rb.angular_velocity = Vector3(randf_range(-6, 6), randf_range(-6, 6), randf_range(-6, 6))
 	p.queue_free()
 	_parts.erase(l)
+	_lower.erase(l)
 	return rb
 
 func go_ragdoll() -> Array[RigidBody3D]:
@@ -263,7 +431,7 @@ func go_ragdoll() -> Array[RigidBody3D]:
 	for l in LimbBody.LIMBS:
 		if part(l) and not body.has_limb(l) and l != "torso":
 			detach(l)
-	var torso_rb := _to_rigid("torso")
+	var torso_rb := _to_rigid("torso", false)
 	if torso_rb == null:
 		return out
 	out.append(torso_rb)
@@ -271,8 +439,11 @@ func go_ragdoll() -> Array[RigidBody3D]:
 		if l == "torso" or part(l) == null:
 			continue
 		var p := part(l)
-		var rb := _to_rigid(l)
+		var rb := _to_rigid(l, false)
 		out.append(rb)
+		var lrb := _lower_to_rigid(l, rb)
+		if lrb:
+			out.append(lrb)
 		var j := ConeTwistJoint3D.new()
 		j.add_to_group("debris")
 		j.set_meta("owner", get_parent())
@@ -296,6 +467,7 @@ func go_ragdoll() -> Array[RigidBody3D]:
 			rb.apply_impulse(-fall_dir * 0.9, Vector3(0, -0.35, 0))
 	_root.queue_free()
 	_parts.clear()
+	_lower.clear()
 	return out
 
 func _on_limb_lost(l: String) -> void:

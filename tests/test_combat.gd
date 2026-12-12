@@ -13,10 +13,10 @@ func _target(pos: Vector3) -> Array:
 func test_melee_hits_named_limb() -> void:
 	var t := _target(Vector3(0, 0, -1))
 	await frames(2)
-	var hit := Attack.melee(t[2], Vector3(0.16, 0.4, 1), Vector3.FORWARD, 3.0, Wound.Kind.BLUNT, 10.0, null)
+	var hit := Attack.melee(t[2], Vector3(0.16, 0.6, 1), Vector3.FORWARD, 3.0, Wound.Kind.BLUNT, 10.0, null)
 	assert_eq(hit, "leg_r")
-	assert_true(t[1].voxel_part("leg_r").grid.count() < 400, "leg carved")
-	assert_eq(t[1].voxel_part("leg_l").grid.count(), 400)
+	assert_true(t[1].voxel_part("leg_r").grid.count() < 200, "thigh carved")
+	assert_eq(t[1].voxel_part("leg_l").grid.count(), 200)
 
 func test_melee_misses_beyond_reach() -> void:
 	var t := _target(Vector3(0, 0, -5))
@@ -72,10 +72,10 @@ func test_arrow_falls_when_it_empties_part() -> void:
 	var cells := []
 	for x in 4:
 		for z in 4:
-			if Vector3i(x, 13, z) != Vector3i(1, 13, 3): cells.append(Vector3i(x, 13, z))
+			if Vector3i(x, 6, z) != Vector3i(1, 6, 3): cells.append(Vector3i(x, 6, z))
 	vp.grid.carve(cells)
 	vp.rebuild()
-	var aim := vp.from_grid(Vector3(1.5, 13.5, 3.5))
+	var aim := vp.from_grid(Vector3(1.5, 6.5, 3.5))
 	var arrow := Arrow.fire(t[2], aim + Vector3(0, 0, 1), Vector3.FORWARD, null)  # close: gravity drops ~1 voxel over 4 m
 	await frames(20)
 	assert_eq(t[0].state("arm_r"), LimbBody.State.GONE, "arm cut off")
@@ -87,10 +87,10 @@ func test_arrow_through_hole_passes() -> void:
 	var t := _target(Vector3(0, 0, -1))
 	await frames(2)
 	var vp: VoxelPart = t[1].voxel_part("arm_l")
-	var aim := vp.from_grid(Vector3(1.5, 6.5, 4.0))  # back face of the arm, mid height
+	var aim := vp.from_grid(Vector3(1.5, 3.5, 4.0))  # back face of the upper arm, mid height
 	t[1].apply_wound("arm_l", aim, Vector3.FORWARD, Wound.Kind.ARROW)  # tunnel straight through
 	var before := vp.grid.count()
-	assert_eq(before, 224 - 4)
+	assert_eq(before, 112 - 4)
 	var arrow := Arrow.fire(t[2], aim + Vector3(0, 0, 1), Vector3.FORWARD, null)  # close: gravity drops ~1 voxel over 4 m
 	await frames(30)
 	assert_eq(vp.grid.count(), before, "arrow went through the hole")

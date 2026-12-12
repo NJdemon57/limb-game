@@ -42,7 +42,7 @@ static func apply_hit(hit: Dictionary, dir: Vector3, kind: int, vital_damage: fl
 	if vp.debris == null and vp.rig and is_instance_valid(vp.rig):
 		var body: LimbBody = vp.owner_body
 		var limb := vp.limb
-		vp.rig.apply_wound(limb, hit.position, dir, kind)
+		vp.rig.apply_wound_part(vp, hit.position, dir, kind)
 		if limb in LimbBody.VITAL:
 			body.damage(limb, vital_damage)
 	else:

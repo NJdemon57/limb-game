@@ -285,7 +285,9 @@ func _spawn_dropped(item: ItemData) -> void:
 	Pickup.spawn.call_deferred(get_parent(), item, global_position + fwd * 0.6 + Vector3(0, 1.0, 0))
 
 func _update_held_visual() -> void:
-	var arm := rig.part("arm_r") if body.has_limb("arm_r") else rig.part("arm_l") if body.has_limb("arm_l") else null
+	# held in the hand: at the end of the working forearm
+	var side := "arm_r" if body.has_limb("arm_r") else "arm_l" if body.has_limb("arm_l") else ""
+	var arm := rig.lower(side) if side != "" else null
 	var key := ""
 	if hands.held and arm:
 		key = hands.held.id + str(arm.get_instance_id())
@@ -298,7 +300,7 @@ func _update_held_visual() -> void:
 	if key != "":
 		_held_visual = Pickup.make_visual(hands.held)
 		arm.add_child(_held_visual)
-		_held_visual.position = Vector3(0, -0.62, 0)
+		_held_visual.position = Vector3(0, -rig.segment_length(side, true) + 0.03, 0)
 		_held_visual.rotation = Vector3.ZERO if hands.held.id == "bow" else Vector3(-PI / 2, 0, 0)
 
 func reset_player() -> void:

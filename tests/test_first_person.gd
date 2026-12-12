@@ -29,7 +29,7 @@ func _on_screen(p: Vector3) -> bool:
 
 ## Front (toe side) of a foot, in world space.
 func _toe(leg: String) -> Vector3:
-	return player.rig.part(leg).to_global(Vector3(0, -0.75, -0.12))
+	return player.rig.lower(leg).to_global(Vector3(0, -player.rig.segment_length(leg, true) + 0.05, -0.12))
 
 func test_starts_in_third_person_and_v_toggles() -> void:
 	await _setup()
@@ -104,7 +104,7 @@ func test_arm_held_forward_in_view() -> void:
 	player.set_first_person(true)
 	player.set_look(0.0, 0.0)
 	await frames(10)
-	var hand := player.rig.part("arm_r").to_global(Vector3(0, -0.6, 0))
+	var hand := player.rig.hand_point("arm_r")
 	assert_true(_on_screen(hand), "right hand in view %s" % player.camera().to_local(hand))
 	var cam_local := player.camera().to_local(hand)
 	assert_true(cam_local.x > 0.0, "on the right side %s" % cam_local)
@@ -115,7 +115,7 @@ func test_left_arm_used_when_right_is_gone() -> void:
 	player.set_first_person(true)
 	player.set_look(0.0, 0.0)
 	await frames(10)
-	var hand := player.rig.part("arm_l").to_global(Vector3(0, -0.6, 0))
+	var hand := player.rig.hand_point("arm_l")
 	assert_true(_on_screen(hand), "left hand in view %s" % player.camera().to_local(hand))
 
 func test_first_person_camera_drops_when_crawling() -> void:

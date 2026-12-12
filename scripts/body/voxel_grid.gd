@@ -202,10 +202,12 @@ func _extract(comp: Dictionary) -> VoxelGrid:
 
 ## True while the hand/foot (the END_LAYERS furthest from the anchor) still has cells.
 ## Call after split_disconnected(), so only held cells remain.
-func end_attached() -> bool:
+## True if the far end (the last `layers` layers away from the anchor) still has voxels.
+## Upper arm/leg segments use 1 layer: the elbow/knee row itself.
+func end_attached(layers := END_LAYERS) -> bool:
 	if anchor == Anchor.NONE:
 		return true
-	for i in mini(END_LAYERS, size.y):
+	for i in mini(layers, size.y):
 		var y := i if anchor == Anchor.TOP else size.y - 1 - i
 		for z in size.z:
 			if _rows[y + size.y * z] != 0:
