@@ -7,9 +7,13 @@ const GRAVITY := 14.0
 const PUSH := 0.8
 const HOP_UP := 2.3        # vertical speed of a hop (m/s)
 const HOP_FORWARD := 1.27  # hop forward speed as a share of the profile speed
+const STEP_UP := 0.35      # highest ledge walked/hopped up without jumping (m)
+const STEP_UP_LOW := 0.15  # and while crawling or wriggling
+const STEP_PROBE := 0.05   # extra reach past the ledge's edge when checking where we'd land
 
 var hop_timer := 0.0
 var hopped := false  # true on the step a forward hop (or a jump-hop) took off
+var _step_hold := 0.0  # after a step-up: no gravity until the body is over the ledge
 
 
 ## dir: desired horizontal direction (length 0..1). Returns the horizontal velocity used.
@@ -18,7 +22,10 @@ func step(cb: CharacterBody3D, delta: float, mode: int, dir: Vector3, jump: bool
 	hopped = false
 	var prof := Locomotion.profile(mode)
 	var speed: float = prof.speed * speed_mult
-	if not cb.is_on_floor():
+	_step_hold -= delta
+	if _step_hold > 0.0:
+		cb.velocity.y = maxf(cb.velocity.y, 0.0)
+	elif not cb.is_on_floor():
 		cb.velocity.y -= GRAVITY * delta
 	var horiz := Vector3(cb.velocity.x, 0, cb.velocity.z)
 	match mode:
@@ -48,9 +55,58 @@ func step(cb: CharacterBody3D, delta: float, mode: int, dir: Vector3, jump: bool
 			horiz = horiz.move_toward(dir * speed * surge, 10.0 * delta)
 	cb.velocity.x = horiz.x
 	cb.velocity.z = horiz.z
+	if (cb.is_on_floor() or _step_hold > 0.0) and horiz.length() > 0.1:
+		var upright := mode == Locomotion.Mode.WALK or mode == Locomotion.Mode.HOP
+		_step_up(cb, horiz, delta, STEP_UP if upright else STEP_UP_LOW)
 	cb.move_and_slide()
 	_push_debris(cb)
 	return horiz
+
+## Lifts the body onto a ledge no higher than `height` that blocks it, so the normal move
+## then carries it over. Checks there is headroom and flat ground a body-width past the edge.
+## Only for steep blockers (walls, box edges); slopes are left to sliding.
+## Returns true if the body was lifted.
+func _step_up(cb: CharacterBody3D, horiz: Vector3, delta: float, height: float) -> bool:
+	var xf := cb.global_transform
+	var motion := horiz * delta
+	var hit := KinematicCollision3D.new()
+	if not cb.test_move(xf, motion, hit):
+		return false
+	if hit.get_normal().y > cos(cb.floor_max_angle) + 0.05:
+		return false  # walkable slope: move_and_slide handles it
+	if not _is_level(hit.get_collider()):
+		return false  # loose body parts and items get pushed, not climbed
+	var up := Vector3.UP * height
+	if cb.test_move(xf, up):
+		return false  # no headroom
+	var raised := xf.translated(up)
+	var fwd := horiz.normalized() * (motion.length() + _radius(cb) + STEP_PROBE)
+	if cb.test_move(raised, fwd):
+		return false  # still blocked up there: too tall
+	var ahead := raised.translated(fwd)
+	var down := KinematicCollision3D.new()
+	if not cb.test_move(ahead, -up, down):
+		return false
+	if down.get_normal().y < cos(cb.floor_max_angle) or not _is_level(down.get_collider()):
+		return false  # would stand on an edge or a slope too steep
+	var lift := (ahead.origin + down.get_travel()).y - xf.origin.y
+	if lift < 0.01:
+		return false
+	cb.global_position.y += lift + 0.01
+	# keep level while the body's middle crosses the edge, or it would slide back off the corner
+	_step_hold = clampf((_radius(cb) + STEP_PROBE) / horiz.length(), 0.05, 0.4)
+	return true
+
+static func _is_level(o: Object) -> bool:
+	return o is CollisionObject3D and (o.collision_layer & BodyRig.LAYER_WORLD) != 0 and not o is RigidBody3D
+
+## Horizontal half-width of the body's first collision shape (capsule radius or box half x).
+static func _radius(cb: CharacterBody3D) -> float:
+	for c in cb.get_children():
+		if c is CollisionShape3D and not c.disabled:
+			if c.shape is CapsuleShape3D: return c.shape.radius
+			if c.shape is BoxShape3D: return c.shape.size.x / 2.0
+	return 0.3
 
 func _push_debris(cb: CharacterBody3D) -> void:
 	for i in cb.get_slide_collision_count():

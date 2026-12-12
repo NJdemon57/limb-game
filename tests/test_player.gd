@@ -389,3 +389,18 @@ func test_tired_space_spam_is_slow_too() -> void:
 		if player.mover.hopped: takeoffs.append(i)
 	Input.action_release("jump")
 	assert_true(takeoffs.size() <= 2, "tapping Space can't beat the tired wait: %d hops in 2 s" % takeoffs.size())
+
+func test_walks_up_ramp_to_platform_without_jumping() -> void:
+	await _setup()
+	player.global_position = Vector3(6, 0.05, -1.0)
+	await frames(5)
+	await _hold("move_forward", 3.0)
+	assert_true(player.global_position.y > 1.4, "on the platform: %s" % player.global_position)
+
+func test_ramp_has_no_lip() -> void:
+	await _setup()
+	var space := player.get_world_3d().direct_space_state
+	for probe in [[-2.95, 0.0], [-7.45, 1.5]]:
+		var q := PhysicsRayQueryParameters3D.create(Vector3(6, 3, probe[0]), Vector3(6, -1, probe[0]), BodyRig.LAYER_WORLD)
+		var hit := space.intersect_ray(q)
+		assert_near(hit.position.y, probe[1], 0.04, "surface at z %f" % probe[0])

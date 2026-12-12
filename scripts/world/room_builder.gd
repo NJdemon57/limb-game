@@ -35,7 +35,9 @@ static func build(parent: Node3D) -> void:
 	_box(parent, Vector3(1.2, 1.2, 1.2), Vector3(-6.3, 0.6, -3), crate)
 	_box(parent, Vector3(1.0, 1.0, 1.0), Vector3(-5.6, 1.7, -3), crate)
 	_box(parent, Vector3(1.6, 0.8, 1.0), Vector3(6, 0.4, 5), crate)
-	_box(parent, Vector3(3, 0.3, 5), Vector3(6, 0.75, -5), grey, Vector3(deg_to_rad(18), 0, 0))
+	# 18° ramp whose top surface runs from the floor (z -2.88) to the platform's edge
+	# (z -7.5, y 1.5) with no lip; its low end is sunk 0.3 m into the floor
+	_box(parent, Vector3(3, 0.3, 5.15), Vector3(6, 0.561, -5.094), grey, Vector3(deg_to_rad(18), 0, 0))
 	_box(parent, Vector3(3, 1.5, 2), Vector3(6, 0.75, -8.5), grey)
 
 	var sun := DirectionalLight3D.new()

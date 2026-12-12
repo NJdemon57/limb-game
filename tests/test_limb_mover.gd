@@ -52,3 +52,44 @@ func test_tired_hops_are_slow() -> void:
 	var tired := await _count_hops(3.0)
 	# a hop is ~0.33 s in the air + the wait (0.35 s normal, 1.05 s tired): ~9 vs ~4-5 hops in 6 s
 	assert_true(tired < normal * 0.65, "tired %d vs normal %d" % [tired, normal])
+
+## A body (capsule r, h) on the floor walking +Z toward a box step of the given height at z=1.5.
+func _walk_at_step(step_h: float, mode: int, r := 0.35, h := 1.8, seconds := 2.0) -> CharacterBody3D:
+	var cb := _scene()
+	var cap: CapsuleShape3D = cb.get_child(0).shape
+	cap.radius = r; cap.height = h
+	cb.get_child(0).position = Vector3(0, h / 2.0, 0)
+	cb.floor_snap_length = 0.3
+	var s := StaticBody3D.new()
+	var ss := CollisionShape3D.new(); var sb := BoxShape3D.new(); sb.size = Vector3(4, step_h, 20); ss.shape = sb
+	s.add_child(ss)
+	add_node(s)
+	s.global_position = Vector3(0, step_h / 2.0, 11.5)  # front edge at z = 1.5
+	var m := LimbMover.new()
+	await frames(5)
+	for i in int(seconds * 60):
+		m.step(cb, 1.0 / 60.0, mode, Vector3.BACK, false, float(i) * 0.1)
+		await tree.physics_frame
+	return cb
+
+func test_walks_up_small_step() -> void:
+	var cb := await _walk_at_step(0.2, Locomotion.Mode.WALK)
+	assert_true(cb.global_position.y > 0.15, "on the step: y %f" % cb.global_position.y)
+	assert_true(cb.global_position.z > 2.0, "past the edge: z %f" % cb.global_position.z)
+
+func test_walks_up_step_at_limit() -> void:
+	var cb := await _walk_at_step(0.33, Locomotion.Mode.WALK)
+	assert_true(cb.global_position.y > 0.3, "y %f" % cb.global_position.y)
+
+func test_blocked_by_crate() -> void:
+	var cb := await _walk_at_step(0.8, Locomotion.Mode.WALK)
+	assert_true(cb.global_position.y < 0.1, "stayed on the floor: y %f" % cb.global_position.y)
+	assert_true(cb.global_position.z < 1.5, "stopped at the crate: z %f" % cb.global_position.z)
+
+func test_crawler_climbs_low_step() -> void:
+	var cb := await _walk_at_step(0.1, Locomotion.Mode.CRAWL, 0.3, 0.6, 4.0)
+	assert_true(cb.global_position.y > 0.07, "y %f" % cb.global_position.y)
+
+func test_crawler_blocked_by_higher_step() -> void:
+	var cb := await _walk_at_step(0.25, Locomotion.Mode.CRAWL, 0.3, 0.6, 4.0)
+	assert_true(cb.global_position.y < 0.1, "y %f" % cb.global_position.y)
