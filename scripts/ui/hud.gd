@@ -37,7 +37,7 @@ func _ready() -> void:
 	_status.position = Vector2(90, 0)
 	panel.add_child(_status)
 	var help := Label.new()
-	help.text = "WASD move · Shift run · Space jump · Mouse look (click to capture, Esc to release)\nLMB attack/shoot · E pick up · Q drop\nDebug: 1/2 cut left/right arm · 3/4 cut left/right leg · 5 cut head · K die · R reset"
+	help.text = "WASD move · Shift run · Space jump · V first/third person · Mouse look (click to capture, Esc to release)\nLMB attack/shoot · E pick up · Q drop\nDebug: 1/2 cut left/right arm · 3/4 cut left/right leg · 5 cut head · K die · R reset"
 	help.add_theme_font_size_override("font_size", 13)
 	help.anchor_top = 1.0
 	help.anchor_bottom = 1.0

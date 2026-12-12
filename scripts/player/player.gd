@@ -8,6 +8,11 @@ const MOUSE_SENS := 0.003
 const RUN_MULT := {Locomotion.Mode.WALK: 1.6, Locomotion.Mode.CRAWL: 1.5}
 const HOP_WAIT_FRESH := 0.5  # one-leg hops wait half as long while there is stamina
 const HOP_WAIT_TIRED := 3.0  # and three times as long when out of breath
+const PITCH_MIN_THIRD := -1.2
+const PITCH_MIN_FIRST := -1.45  # in first person you can look down at your own feet
+const PITCH_MAX := 0.6
+const EYE := Vector3(0, 0.27, -0.12)  # eyes, from the neck pivot, in head space
+const NECK_LEAN := Vector3(0, -0.12, -0.32)  # how far the eyes move when looking straight down
 
 var body := LimbBody.new()
 var hands := Hands.new(body)
@@ -16,11 +21,15 @@ var anim := ProceduralAnim.new()
 var mover := LimbMover.new()
 var stamina := Stamina.new()
 var spawn_point := Vector3.ZERO
+## First-person view (V). Uses the real body: own arm and feet show, head is shadow-only.
+var first_person := false
 
 var _shape: CollisionShape3D
 var _capsule: CapsuleShape3D
 var _cam_pivot: Node3D
 var _cam: Camera3D
+var _spring: SpringArm3D
+var _hidden_head: MeshInstance3D  # head mesh made shadow-only by first person
 var _yaw := 0.0
 var _pitch := -0.2
 var _held_visual: Node3D
@@ -47,16 +56,16 @@ func _ready() -> void:
 	_cam_pivot = Node3D.new()
 	_cam_pivot.top_level = true
 	add_child(_cam_pivot)
-	var arm := SpringArm3D.new()
-	arm.spring_length = 3.2
-	arm.collision_mask = BodyRig.LAYER_WORLD
-	arm.margin = 0.2
-	arm.position = Vector3(0.45, 0, 0)
-	_cam_pivot.add_child(arm)
+	_spring = SpringArm3D.new()
+	_spring.collision_mask = BodyRig.LAYER_WORLD
+	_spring.margin = 0.2
+	_cam_pivot.add_child(_spring)
 	_cam = Camera3D.new()
 	_cam.current = true
 	_cam.fov = 70
-	arm.add_child(_cam)
+	_cam.near = 0.03
+	_spring.add_child(_cam)
+	_apply_view()
 	hands.dropped.connect(_spawn_dropped)
 	body.died.connect(_on_died)
 	spawn_point = global_position
@@ -76,10 +85,50 @@ func camera_height() -> float:
 func camera() -> Camera3D:
 	return _cam
 
+func pitch() -> float:
+	return _pitch
+
+func set_look(yaw: float, p: float) -> void:
+	_yaw = yaw
+	_pitch = clampf(p, PITCH_MIN_FIRST if first_person else PITCH_MIN_THIRD, PITCH_MAX)
+
+func set_first_person(on: bool) -> void:
+	first_person = on
+	set_look(_yaw, _pitch)
+	_apply_view()
+
+## First person only while alive: a dead player watches their body fall from behind.
+func _fp_active() -> bool:
+	return first_person and body.alive
+
+## Camera boom and head visibility for the current view.
+func _apply_view() -> void:
+	var fp := _fp_active()
+	_spring.spring_length = 0.0 if fp else 3.2
+	_spring.position = Vector3.ZERO if fp else Vector3(0.45, 0, 0)
+	var head := rig.voxel_part("head") if rig and fp else null
+	var want: MeshInstance3D = head.mesh_instance if head else null
+	if want == _hidden_head:
+		return
+	# the head may have become a ragdoll piece by now, so restore the mesh we hid, wherever it is
+	if is_instance_valid(_hidden_head):
+		_hidden_head.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	_hidden_head = want
+	if want:
+		want.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+
+## Where the eyes are: on the head, leaning forward and down as you look down (a neck bend)
+## so your own chest doesn't block the view of your feet.
+func _eye_position() -> Vector3:
+	var head := rig.part("head")
+	var base := head.global_position + rig.global_basis * EYE if head else global_position + Vector3(0, 1.5, 0)
+	var down := clampf(-_pitch / -PITCH_MIN_FIRST, 0.0, 1.0)
+	return base + Basis(Vector3.UP, _yaw) * NECK_LEAN * down
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		_yaw -= event.relative.x * MOUSE_SENS
-		_pitch = clampf(_pitch - event.relative.y * MOUSE_SENS, -1.2, 0.6)
+		set_look(_yaw, _pitch - event.relative.y * MOUSE_SENS)
 	elif event is InputEventMouseButton and event.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 		get_viewport().set_input_as_handled()
@@ -87,6 +136,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 func _physics_process(delta: float) -> void:
+	if Input.is_action_just_pressed("toggle_view"):
+		set_first_person(not first_person)
+	_apply_view()
 	_cam_pivot.rotation = Vector3(_pitch, _yaw, 0)
 	if not body.alive:
 		velocity = Vector3.ZERO
@@ -133,8 +185,10 @@ func _move(delta: float) -> void:
 	if mode == Locomotion.Mode.HOP and mover.hopped and stamina.can_use():
 		stamina.spend(Stamina.HOP_COST)
 	stamina.tick(delta)
-	# face movement direction
-	if horiz.length() > 0.2:
+	# first person: the body faces where you look; third person: where you move
+	if _fp_active():
+		rig.rotation.y = _yaw
+	elif horiz.length() > 0.2:
 		var target_yaw := atan2(-horiz.x, -horiz.z)
 		rig.rotation.y = lerp_angle(rig.rotation.y, target_yaw, 1.0 - exp(-10.0 * delta))
 	# body shape and camera height follow posture
@@ -145,13 +199,21 @@ func _move(delta: float) -> void:
 	var has := {}
 	for l in LimbBody.LIMBS: has[l] = body.has_limb(l)
 	var pose := anim.update(delta, mode, horiz.length(), is_on_floor(), has, rig.hip_height())
+	var arm := "arm_r" if has.arm_r else "arm_l"
+	var upright := mode <= Locomotion.Mode.HOP
 	if _swing_t > 0.0:
-		var arm := "arm_r" if has.arm_r else "arm_l"
 		if pose.has(arm):
-			pose[arm] = Vector3(2.9 if mode >= Locomotion.Mode.CRAWL else 1.5, 0, 0)
+			# in first person the arm is already up, so the swing thrusts it higher and across
+			pose[arm] = Vector3(2.9, 0, 0) if not upright else Vector3(2.0, 0, 0.3 if arm == "arm_r" else -0.3) if _fp_active() else Vector3(1.5, 0, 0)
+	elif _fp_active() and upright and pose.has(arm) and has[arm]:
+		# hold the working arm out in front, so it shows at the lower side of the view
+		pose[arm] = Vector3(1.6, 0, -0.05 if arm == "arm_r" else 0.05)
 	rig.set_animation_pose(pose)
-	var cam_h := 1.5 if mode <= Locomotion.Mode.HOP else 0.7
-	_follow_camera(global_position + Vector3(0, cam_h, 0), delta)
+	if _fp_active():
+		_cam_pivot.global_position = _eye_position()  # no lag, or the eyes would trail into the body
+	else:
+		var cam_h := 1.5 if upright else 0.7
+		_follow_camera(global_position + Vector3(0, cam_h, 0), delta)
 
 func _follow_camera(target: Vector3, delta: float) -> void:
 	_cam_pivot.global_position = _cam_pivot.global_position.lerp(target, 1.0 - exp(-12.0 * delta))
@@ -255,6 +317,7 @@ func reset_player() -> void:
 	_set_capsule(0.35, 1.8)
 	_shape.disabled = false
 	_held_visual_key = "x"  # force refresh
+	_apply_view()
 
 func _on_died() -> void:
 	_shape.disabled = true
