@@ -4,7 +4,7 @@ extends Node3D
 
 const PLAYER_START := Vector3(0, 0.05, 4)
 const CREATURE_START := Vector3(-6, 0.05, -7)
-const ITEM_STARTS := {"bow": Vector3(2, 0.6, 2), "stick": Vector3(-2, 0.3, 2)}
+const ITEM_STARTS := {"bow": Vector3(2, 0.6, 2), "stick": Vector3(-2, 0.3, 2), "knife": Vector3(0, 0.3, 2), "sword": Vector3(4, 0.3, 1)}
 
 var player: Player
 var hud: Hud
@@ -49,8 +49,8 @@ func _spawn_creature() -> void:
 	add_child(creature)
 
 func _spawn_items() -> void:
-	Pickup.spawn(self, ItemData.bow(), ITEM_STARTS.bow)
-	Pickup.spawn(self, ItemData.stick(), ITEM_STARTS.stick)
+	for id in ITEM_STARTS:
+		Pickup.spawn(self, ItemData.by_id(id), ITEM_STARTS[id])
 
 func find_pickup(id: String) -> Pickup:
 	for p in get_tree().get_nodes_in_group("pickups"):

@@ -175,6 +175,10 @@ func test_severed_leg_can_be_cut() -> void:
 	p[0].remove_limb("leg_l")
 	await frames(30)
 	var leg: RigidBody3D = _limb_debris("leg_l")[0]
+	# lay it flat and hold it still: the fall spins it randomly, and this test is about the cut
+	leg.freeze = true
+	leg.global_transform = Transform3D(Basis(Vector3.FORWARD, PI / 2), Vector3(0, 0.15, 0))
+	await frames(1)
 	var c := _part_of(leg).global_position
 	for i in 2:
 		Attack.melee(leg, c + Vector3(0, 1, 0), Vector3.DOWN, 2.0, Wound.Kind.SWORD, 0.0, null)

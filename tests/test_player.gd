@@ -254,3 +254,48 @@ func test_hops_are_short() -> void:
 	assert_true(longest > 0.3, "still hops forward: %f" % longest)
 	assert_true(longest < 1.45, "hop length %f m (was 1.75 before shortening)" % longest)
 	assert_true(longest > 0.8, "not too short: %f m" % longest)
+
+# --- knife and sword ---
+
+func test_knife_and_sword_in_level() -> void:
+	await _setup()
+	assert_true(main.find_pickup("knife") != null, "knife")
+	assert_true(main.find_pickup("sword") != null, "sword")
+	assert_eq(ItemData.knife().hands_required, 1)
+	assert_eq(ItemData.sword().hands_required, 1)
+
+func test_reset_returns_blades() -> void:
+	await _setup()
+	for id in ["knife", "sword"]:
+		main.find_pickup(id).global_position = Vector3(-6, 1, 6)
+	await frames(5)
+	await _tap("reset")
+	await frames(30)
+	for id in ["knife", "sword"]:
+		var all := tree.get_nodes_in_group("pickups").filter(func(p): return p.item.id == id and not p.is_queued_for_deletion())
+		assert_eq(all.size(), 1, id)
+		var d: Vector3 = all[0].global_position - main.ITEM_STARTS[id]
+		d.y = 0
+		assert_true(d.length() < 0.5, "%s back at start, off by %f" % [id, d.length()])
+
+func test_sword_cuts_target_leg() -> void:
+	await _setup()
+	player.hands.pick_up(ItemData.sword())
+	var b := _target_ahead(2.0)
+	await frames(2)
+	var leg := _last_rig.voxel_part("leg_r").global_position
+	for i in 2:
+		assert_eq(player.strike(leg + Vector3(0, 0, 1.5), Vector3.FORWARD), "leg_r")
+	assert_eq(b.state("leg_r"), LimbBody.State.STUMP)
+
+func test_knife_needs_three_cuts() -> void:
+	await _setup()
+	player.hands.pick_up(ItemData.knife())
+	var b := _target_ahead(2.0)
+	await frames(2)
+	var leg := _last_rig.voxel_part("leg_r").global_position
+	for i in 2:
+		player.strike(leg + Vector3(0, 0, 1.2), Vector3.FORWARD)
+	assert_eq(b.state("leg_r"), LimbBody.State.PRESENT)
+	player.strike(leg + Vector3(0, 0, 1.2), Vector3.FORWARD)
+	assert_eq(b.state("leg_r"), LimbBody.State.STUMP)

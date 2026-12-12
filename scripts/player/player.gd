@@ -154,17 +154,34 @@ func _attack() -> void:
 	var chest := global_position + Vector3(0, 1.3 if body.leg_count() > 0 else 0.35, 0)
 	var dir := (aim - chest).normalized()
 	rig.rotation.y = atan2(-dir.x, -dir.z)
-	var item := hands.held.id if hands.held else ""
-	_attack_cd = 0.6 if item == "bow" else 0.4
+	_attack_cd = ATTACKS[attack_kind()].cooldown
 	_swing_t = 0.25
-	match item:
-		"bow": Arrow.fire(self, chest + dir * 0.5, dir, body)
-		"stick": Attack.melee(self, chest, dir, 2.2, Wound.Kind.BLUNT, 25.0, body)
-		_:
-			if body.arm_count() > 0:
-				Attack.melee(self, chest, dir, 1.7, Wound.Kind.BLUNT, 10.0, body)
-			else:
-				Attack.melee(self, chest, dir, 1.0, Wound.Kind.BLUNT, 8.0, body)  # headbutt
+	strike(chest, dir)
+
+## What an attack does with each item (or bare-handed). Reach in m, cooldown in s,
+## damage only counts against head and torso.
+const ATTACKS := {
+	"bow": {"reach": 0.0, "cooldown": 0.6, "wound": Wound.Kind.ARROW, "damage": 35.0},
+	"knife": {"reach": 1.8, "cooldown": 0.35, "wound": Wound.Kind.KNIFE, "damage": 15.0},
+	"sword": {"reach": 2.4, "cooldown": 0.6, "wound": Wound.Kind.SWORD, "damage": 30.0},
+	"stick": {"reach": 2.2, "cooldown": 0.4, "wound": Wound.Kind.BLUNT, "damage": 25.0},
+	"fist": {"reach": 1.7, "cooldown": 0.4, "wound": Wound.Kind.BLUNT, "damage": 10.0},
+	"headbutt": {"reach": 1.0, "cooldown": 0.4, "wound": Wound.Kind.BLUNT, "damage": 8.0},
+}
+
+func attack_kind() -> String:
+	if hands.held:
+		return hands.held.id
+	return "fist" if body.arm_count() > 0 else "headbutt"
+
+## One attack from origin along dir with whatever is held. Returns the limb hit ("" if none).
+func strike(origin: Vector3, dir: Vector3) -> String:
+	var kind := attack_kind()
+	if kind == "bow":
+		Arrow.fire(self, origin + dir.normalized() * 0.5, dir, body)
+		return ""
+	var a: Dictionary = ATTACKS[kind]
+	return Attack.melee(self, origin, dir, a.reach, a.wound, a.damage, body)
 
 func _try_pickup() -> void:
 	var best: Pickup
@@ -183,7 +200,7 @@ func _spawn_dropped(item: ItemData) -> void:
 	Pickup.spawn.call_deferred(get_parent(), item, global_position + fwd * 0.6 + Vector3(0, 1.0, 0))
 
 func _update_held_visual() -> void:
-	var arm := rig.part("arm_r") if rig.part("arm_r") else rig.part("arm_l")
+	var arm := rig.part("arm_r") if body.has_limb("arm_r") else rig.part("arm_l") if body.has_limb("arm_l") else null
 	var key := ""
 	if hands.held and arm:
 		key = hands.held.id + str(arm.get_instance_id())
@@ -197,7 +214,7 @@ func _update_held_visual() -> void:
 		_held_visual = Pickup.make_visual(hands.held)
 		arm.add_child(_held_visual)
 		_held_visual.position = Vector3(0, -0.62, 0)
-		_held_visual.rotation = Vector3(-PI / 2, 0, 0) if hands.held.id == "stick" else Vector3.ZERO
+		_held_visual.rotation = Vector3.ZERO if hands.held.id == "bow" else Vector3(-PI / 2, 0, 0)
 
 func reset_player() -> void:
 	# only this player's severed limbs and ragdoll; a creature's corpse stays where it fell

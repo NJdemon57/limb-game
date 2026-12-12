@@ -16,3 +16,16 @@ static func bow() -> ItemData:
 
 static func stick() -> ItemData:
 	return make("stick", 1)
+
+static func knife() -> ItemData:
+	return make("knife", 1)
+
+static func sword() -> ItemData:
+	return make("sword", 1)
+
+static func by_id(item_id: String) -> ItemData:
+	match item_id:
+		"bow": return bow()
+		"knife": return knife()
+		"sword": return sword()
+	return stick()

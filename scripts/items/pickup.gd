@@ -4,6 +4,9 @@ extends RigidBody3D
 
 var item: ItemData
 
+## Collider sizes. Stick, knife and sword lie along Z; the bow stands along Y.
+const SHAPES := {"stick": Vector3(0.15, 0.15, 1.0), "knife": Vector3(0.1, 0.06, 0.32), "sword": Vector3(0.22, 0.08, 0.95)}
+
 static func spawn(parent: Node, data: ItemData, pos: Vector3) -> Pickup:
 	var p := Pickup.new()
 	p.item = data
@@ -15,22 +18,35 @@ static func spawn(parent: Node, data: ItemData, pos: Vector3) -> Pickup:
 	p.add_child(make_visual(data))
 	var cs := CollisionShape3D.new()
 	var shape := BoxShape3D.new()
-	shape.size = Vector3(0.15, 0.15, 1.0) if data.id == "stick" else Vector3(0.15, 1.0, 0.3)
+	shape.size = SHAPES.get(data.id, Vector3(0.15, 1.0, 0.3))
 	cs.shape = shape
 	p.add_child(cs)
 	parent.add_child(p)
 	p.global_position = pos
 	return p
 
-## Mesh used both on the floor and in the hand. Stick lies along Z; bow stands along Y.
+## Mesh used both on the floor and in the hand. Stick, knife and sword lie along Z; bow stands along Y.
 static func make_visual(data: ItemData) -> Node3D:
 	var root := Node3D.new()
 	root.name = "Visual"
 	var wood := StandardMaterial3D.new()
 	wood.albedo_color = Color(0.55, 0.38, 0.2) if data.id == "stick" else Color(0.35, 0.22, 0.12)
-	var parts := []
+	var steel := StandardMaterial3D.new()
+	steel.albedo_color = Color(0.72, 0.74, 0.78)
+	steel.metallic = 0.6
+	steel.roughness = 0.35
+	var grip := StandardMaterial3D.new()
+	grip.albedo_color = Color(0.15, 0.12, 0.1)
+	var parts := []  # [size, position, material]
 	if data.id == "stick":
 		parts.append([Vector3(0.1, 0.1, 1.0), Vector3.ZERO])
+	elif data.id == "knife":
+		parts.append([Vector3(0.05, 0.02, 0.2), Vector3(0, 0, -0.05), steel])
+		parts.append([Vector3(0.05, 0.04, 0.11), Vector3(0, 0, 0.1), grip])
+	elif data.id == "sword":
+		parts.append([Vector3(0.07, 0.02, 0.68), Vector3(0, 0, -0.14), steel])
+		parts.append([Vector3(0.22, 0.04, 0.04), Vector3(0, 0, 0.22), grip])
+		parts.append([Vector3(0.05, 0.05, 0.2), Vector3(0, 0, 0.34), grip])
 	else:
 		parts.append([Vector3(0.08, 0.45, 0.08), Vector3(0, 0.27, -0.08)])
 		parts.append([Vector3(0.08, 0.2, 0.08), Vector3(0, 0, -0.14)])
@@ -42,6 +58,6 @@ static func make_visual(data: ItemData) -> Node3D:
 		bm.size = pr[0]
 		mi.mesh = bm
 		mi.position = pr[1]
-		mi.material_override = wood
+		mi.material_override = pr[2] if pr.size() > 2 else wood
 		root.add_child(mi)
 	return root
