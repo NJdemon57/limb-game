@@ -3,7 +3,7 @@ extends RefCounted
 ## The shape a weapon cuts out of a voxel grid, in cells, relative to the first cell hit.
 ## Depth runs into the grid along the attack's main axis; slashes run across it, horizontally.
 
-enum Kind { KNIFE, SWORD, CLAW, BITE, ARROW, BLUNT }
+enum Kind { KNIFE, SWORD, CLAW, BITE, ARROW, BLUNT, BULLET }
 
 ## kind -> {form, length, depth, ...}. The balance settings live here.
 const SHAPES := {
@@ -13,6 +13,7 @@ const SHAPES := {
 	Kind.BITE: {"form": "hole", "width": 2, "depth": 2},
 	Kind.ARROW: {"form": "hole", "width": 1, "depth": 5},
 	Kind.BLUNT: {"form": "disc", "radius": 2, "depth": 1},
+	Kind.BULLET: {"form": "hole", "width": 1, "depth": 6},
 }
 
 static func _dominant(v: Vector3) -> int:

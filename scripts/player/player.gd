@@ -13,6 +13,15 @@ const PITCH_MIN_FIRST := -1.45  # in first person you can look down at your own 
 const PITCH_MAX := 0.6
 const EYE := Vector3(0, 0.27, -0.12)  # eyes, from the neck pivot, in head space
 const NECK_LEAN := Vector3(0, -0.12, -0.32)  # how far the eyes move when looking straight down
+# rifle
+const RELOAD_TIME := 2.0
+const SPREAD_MIN := 0.5      # degrees, first shot
+const SPREAD_MAX := 3.0      # degrees, after holding the trigger a while
+const SPREAD_GROW := 0.25    # per shot
+const SPREAD_SETTLE := 4.0   # degrees per second back toward SPREAD_MIN when not firing
+const RECOIL := 0.015        # view kick per shot (rad)
+const RECOIL_SETTLE := 0.3   # rad/s back down once the trigger is released
+const FLASH_TIME := 0.05
 
 var body := LimbBody.new()
 var hands := Hands.new(body)
@@ -37,6 +46,13 @@ var _held_visual_key := ""
 var _attack_cd := 0.0
 var _swing_t := 0.0
 var _running := false
+## Rifle state: seconds left of a reload, current spread in degrees.
+var reloading := 0.0
+var spread := SPREAD_MIN
+var _recoil_left := 0.0
+var _since_shot := 99.0
+var _flash: OmniLight3D
+var _flash_t := 0.0
 
 func _ready() -> void:
 	collision_layer = BodyRig.LAYER_CHARACTERS
@@ -67,6 +83,13 @@ func _ready() -> void:
 	_cam.near = 0.03
 	_spring.add_child(_cam)
 	_apply_view()
+	_flash = OmniLight3D.new()
+	_flash.top_level = true
+	_flash.light_color = Color(1.0, 0.8, 0.45)
+	_flash.light_energy = 4.0
+	_flash.omni_range = 5.0
+	_flash.visible = false
+	add_child(_flash)
 	hands.dropped.connect(_spawn_dropped)
 	body.died.connect(_on_died)
 	spawn_point = global_position
@@ -153,7 +176,13 @@ func _physics_process(delta: float) -> void:
 		if it: _spawn_dropped(it)
 	_attack_cd -= delta
 	_swing_t -= delta
-	if Input.is_action_just_pressed("attack"):
+	_update_rifle(delta)
+	if _holding_rifle():
+		if Input.is_action_just_pressed("reload"):
+			start_reload()
+		if Input.is_action_pressed("attack"):
+			_rifle_trigger()
+	elif Input.is_action_just_pressed("attack"):
 		_attack()
 	_move(delta)
 	_update_held_visual()
@@ -216,6 +245,10 @@ func _move(delta: float) -> void:
 			else:
 				pose[arm] = Vector3(1.5, 0, 0)
 			pose[elbow] = Vector3(0.15, 0, 0)
+	elif _holding_rifle() and _since_shot < 0.6 and upright and pose.has(arm) and not _fp_active():
+		# shouldering the rifle: arm straight out toward the aim, raised with the view
+		pose[arm] = Vector3(PI / 2 + _pitch, 0, 0.1 * inward)
+		pose[elbow] = Vector3(0.1, 0, 0)
 	elif _fp_active() and upright and pose.has(arm) and has[arm]:
 		# hold the working arm like a real one: upper arm down-forward, forearm pointing ahead,
 		# so the hand shows at the lower side of the view
@@ -265,7 +298,88 @@ const ATTACKS := {
 	"stick": {"reach": 2.2, "cooldown": 0.4, "wound": Wound.Kind.BLUNT, "damage": 25.0},
 	"fist": {"reach": 1.7, "cooldown": 0.4, "wound": Wound.Kind.BLUNT, "damage": 10.0},
 	"headbutt": {"reach": 1.0, "cooldown": 0.4, "wound": Wound.Kind.BLUNT, "damage": 8.0},
+	"rifle": {"reach": 80.0, "cooldown": 0.1, "wound": Wound.Kind.BULLET, "damage": 12.0},
 }
+
+# --- rifle: automatic, hitscan from the crosshair ---
+
+func _holding_rifle() -> bool:
+	return hands.held != null and hands.held.id == "rifle"
+
+func muzzle_flash() -> OmniLight3D:
+	return _flash
+
+func start_reload() -> void:
+	if _holding_rifle() and reloading <= 0.0 and hands.held.ammo < ItemData.RIFLE_MAG:
+		reloading = RELOAD_TIME
+
+## Trigger held: shoot at the fire rate, or start a reload when the magazine is empty.
+func _rifle_trigger() -> void:
+	if _attack_cd > 0.0 or reloading > 0.0:
+		return
+	if hands.held.ammo <= 0:
+		start_reload()
+		return
+	_attack_cd = ATTACKS.rifle.cooldown
+	fire_rifle()
+
+## One shot through the crosshair with the current spread. Spends a round, kicks the view,
+## widens the spread and flashes. Returns the limb hit ("" for a miss or a wall).
+func fire_rifle() -> String:
+	if not body.alive or not _holding_rifle() or reloading > 0.0 or hands.held.ammo <= 0:
+		return ""
+	hands.held.ammo -= 1
+	var from := _cam.global_position
+	var fwd := -_cam.global_basis.z
+	var hit := shoot_at(from + fwd * ATTACKS.rifle.reach, spread)
+	spread = minf(spread + SPREAD_GROW, SPREAD_MAX)
+	_pitch = clampf(_pitch + RECOIL, PITCH_MIN_FIRST if first_person else PITCH_MIN_THIRD, PITCH_MAX)
+	_recoil_left += RECOIL
+	_since_shot = 0.0
+	if not _fp_active():
+		rig.rotation.y = _yaw  # face where you shoot
+	var side := "arm_r" if body.has_limb("arm_r") else "arm_l"
+	_flash.global_position = rig.hand_point(side) + fwd * 0.6
+	_flash.visible = true
+	_flash_t = FLASH_TIME
+	return hit
+
+## A bullet from the camera toward `point`, off by up to `spread_deg` degrees. Walls stop it;
+## it bores a hole in the first voxel body part (live, dead or loose) on its way.
+func shoot_at(point: Vector3, spread_deg: float) -> String:
+	var from := _cam.global_position
+	var dir := (point - from).normalized()
+	if spread_deg > 0.0:
+		var side := dir.cross(Vector3.UP if absf(dir.y) < 0.9 else Vector3.RIGHT).normalized()
+		side = side.rotated(dir, randf() * TAU)
+		dir = dir.rotated(side, deg_to_rad(randf() * spread_deg))
+	var a: Dictionary = ATTACKS.rifle
+	var hit := {}
+	var limb := Attack.ray_limb(self, from, from + dir * a.reach, body, hit)
+	if limb != "":
+		Attack.apply_hit(hit, dir, a.wound, a.damage)
+	return limb
+
+func _update_rifle(delta: float) -> void:
+	_since_shot += delta
+	if _flash_t > 0.0:
+		_flash_t -= delta
+		if _flash_t <= 0.0:
+			_flash.visible = false
+	if not _holding_rifle():
+		reloading = 0.0
+	elif reloading > 0.0:
+		reloading -= delta
+		if reloading <= 0.0:
+			reloading = 0.0
+			hands.held.ammo = ItemData.RIFLE_MAG
+	var firing := Input.is_action_pressed("attack") and _holding_rifle() and reloading <= 0.0
+	if not firing:
+		spread = move_toward(spread, SPREAD_MIN, SPREAD_SETTLE * delta)
+	if _recoil_left > 0.0 and _since_shot > 0.12:
+		var back := minf(_recoil_left, RECOIL_SETTLE * delta)
+		_recoil_left -= back
+		set_look(_yaw, _pitch - back)
 
 func attack_kind() -> String:
 	if hands.held:

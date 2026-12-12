@@ -4,7 +4,7 @@ extends Node3D
 
 const PLAYER_START := Vector3(0, 0.05, 4)
 const CREATURE_START := Vector3(-6, 0.05, -7)
-const ITEM_STARTS := {"bow": Vector3(2, 0.6, 2), "stick": Vector3(-2, 0.3, 2), "knife": Vector3(0, 0.3, 2), "sword": Vector3(4, 0.3, 1)}
+const ITEM_STARTS := {"bow": Vector3(2, 0.6, 2), "stick": Vector3(-2, 0.3, 2), "knife": Vector3(0, 0.3, 2), "sword": Vector3(4, 0.3, 1), "rifle": Vector3(-4, 0.3, 2)}
 
 var player: Player
 var hud: Hud

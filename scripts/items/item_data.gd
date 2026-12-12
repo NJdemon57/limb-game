@@ -4,6 +4,10 @@ extends Resource
 
 @export var id: String
 @export var hands_required: int = 1
+## Rounds in the magazine (guns only). Stays with the item when it is dropped.
+@export var ammo: int = 0
+
+const RIFLE_MAG := 30
 
 static func make(item_id: String, hands: int) -> ItemData:
 	var d := ItemData.new()
@@ -23,8 +27,14 @@ static func knife() -> ItemData:
 static func sword() -> ItemData:
 	return make("sword", 1)
 
+static func rifle() -> ItemData:
+	var d := make("rifle", 1)
+	d.ammo = RIFLE_MAG
+	return d
+
 static func by_id(item_id: String) -> ItemData:
 	match item_id:
+		"rifle": return rifle()
 		"bow": return bow()
 		"knife": return knife()
 		"sword": return sword()
