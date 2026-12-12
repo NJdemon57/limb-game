@@ -9,6 +9,8 @@ the code and helps the user learn Godot.
 
 - The user writes in Turkish. **Always reply in English.**
 - They care about results, not process details. Approvals are short ("lesgo", "tamam", "a yap").
+- **"lesgo" means go: make the plan and start implementing without waiting for any further
+  approval** (standing instruction from the user).
 - If a message looks cut off mid-sentence, ask them to finish it.
 - Process: brainstorm (short), design doc in `docs/specs/`, plan in `docs/plans/` for bigger
   work, then TDD (failing test first, then code). Small, clear changes can skip straight to TDD.
