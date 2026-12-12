@@ -164,6 +164,7 @@ func _to_rigid(l: String) -> RigidBody3D:
 	rb.collision_mask = LAYER_WORLD | LAYER_CHARACTERS | LAYER_DEBRIS
 	rb.mass = 3.0 if l == "torso" else 1.0
 	rb.set_meta("limb", l)
+	rb.set_meta("owner", get_parent())
 	rb.add_to_group("debris")
 	var mi := MeshInstance3D.new()
 	mi.mesh = (p.get_node("Mesh") as MeshInstance3D).mesh

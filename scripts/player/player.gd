@@ -1,0 +1,226 @@
+class_name Player
+extends CharacterBody3D
+## Third-person player whose movement and actions depend on which limbs it still has.
+
+const GRAVITY := 14.0
+const MOUSE_SENS := 0.003
+const PUSH := 0.8
+
+var body := LimbBody.new()
+var hands := Hands.new(body)
+var rig: BodyRig
+var anim := ProceduralAnim.new()
+var spawn_point := Vector3.ZERO
+
+var _shape: CollisionShape3D
+var _capsule: CapsuleShape3D
+var _cam_pivot: Node3D
+var _cam: Camera3D
+var _yaw := 0.0
+var _pitch := -0.2
+var _hop_timer := 0.0
+var _held_visual: Node3D
+var _held_visual_key := ""
+
+func _ready() -> void:
+	collision_layer = BodyRig.LAYER_CHARACTERS
+	collision_mask = BodyRig.LAYER_WORLD | BodyRig.LAYER_CHARACTERS | BodyRig.LAYER_DEBRIS
+	floor_snap_length = 0.3
+	_capsule = CapsuleShape3D.new()
+	_shape = CollisionShape3D.new()
+	_shape.shape = _capsule
+	add_child(_shape)
+	rig = BodyRig.new()
+	rig.name = "Rig"
+	add_child(rig)
+	rig.build(body)
+	_set_capsule(0.35, 1.8)
+	_cam_pivot = Node3D.new()
+	_cam_pivot.top_level = true
+	add_child(_cam_pivot)
+	var arm := SpringArm3D.new()
+	arm.spring_length = 3.2
+	arm.collision_mask = BodyRig.LAYER_WORLD
+	arm.margin = 0.2
+	arm.position = Vector3(0.45, 0, 0)
+	_cam_pivot.add_child(arm)
+	_cam = Camera3D.new()
+	_cam.current = true
+	_cam.fov = 70
+	arm.add_child(_cam)
+	hands.dropped.connect(_spawn_dropped)
+	body.died.connect(_on_died)
+	spawn_point = global_position
+	_cam_pivot.global_position = global_position + Vector3(0, 1.5, 0)
+
+func _set_capsule(radius: float, height: float) -> void:
+	_capsule.radius = radius
+	_capsule.height = height
+	_shape.position = Vector3(0, height / 2.0, 0)
+
+func capsule_height() -> float:
+	return _capsule.height
+
+func camera_height() -> float:
+	return _cam_pivot.global_position.y - global_position.y
+
+func camera() -> Camera3D:
+	return _cam
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		_yaw -= event.relative.x * MOUSE_SENS
+		_pitch = clampf(_pitch - event.relative.y * MOUSE_SENS, -1.2, 0.6)
+	elif event is InputEventMouseButton and event.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		get_viewport().set_input_as_handled()
+	elif event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+func _physics_process(delta: float) -> void:
+	if Input.is_action_just_pressed("reset"):
+		reset_player()
+		return
+	_cam_pivot.rotation = Vector3(_pitch, _yaw, 0)
+	if not body.alive:
+		velocity = Vector3.ZERO
+		_follow_camera(_ragdoll_torso_pos() + Vector3(0, 0.8, 0), delta)
+		return
+	_debug_keys()
+	if Input.is_action_just_pressed("pickup"):
+		_try_pickup()
+	if Input.is_action_just_pressed("drop"):
+		var it := hands.drop()
+		if it: _spawn_dropped(it)
+	if Input.is_action_just_pressed("attack"):
+		_attack()
+	_move(delta)
+	_update_held_visual()
+
+func _debug_keys() -> void:
+	for pair in [["cut_arm_l", "arm_l"], ["cut_arm_r", "arm_r"], ["cut_leg_l", "leg_l"], ["cut_leg_r", "leg_r"], ["cut_head", "head"]]:
+		if Input.is_action_just_pressed(pair[0]):
+			body.remove_limb(pair[1])
+	if Input.is_action_just_pressed("kill"):
+		body.kill()
+
+func _move(delta: float) -> void:
+	var mode := body.locomotion_mode()
+	var prof := Locomotion.profile(mode)
+	var input := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+	var dir := (Basis(Vector3.UP, _yaw) * Vector3(input.x, 0, input.y))
+	dir.y = 0
+	if dir.length() > 1.0: dir = dir.normalized()
+	if not is_on_floor():
+		velocity.y -= GRAVITY * delta
+	var horiz := Vector3(velocity.x, 0, velocity.z)
+	match mode:
+		Locomotion.Mode.WALK:
+			horiz = horiz.move_toward(dir * prof.speed, (30.0 if is_on_floor() else 8.0) * delta)
+			if is_on_floor() and Input.is_action_just_pressed("jump"):
+				velocity.y = prof.jump_velocity
+		Locomotion.Mode.HOP:
+			if is_on_floor():
+				_hop_timer -= delta  # recovery between hops only counts on the ground
+				horiz = horiz.move_toward(Vector3.ZERO, 25.0 * delta)
+				if Input.is_action_just_pressed("jump"):
+					velocity.y = prof.jump_velocity
+					horiz = dir * prof.speed * 1.4
+					_hop_timer = prof.hop_interval
+				elif dir.length() > 0.1 and _hop_timer <= 0.0:
+					velocity.y = 2.6
+					horiz = dir * prof.speed * 1.75
+					_hop_timer = prof.hop_interval
+		_:
+			# crawling surges with each arm pull; wriggling is a slow steady squirm
+			var surge := 0.35 + 1.0 * absf(sin(anim.phase)) if mode == Locomotion.Mode.CRAWL else 1.0
+			horiz = horiz.move_toward(dir * prof.speed * surge, 10.0 * delta)
+	velocity.x = horiz.x
+	velocity.z = horiz.z
+	move_and_slide()
+	_push_debris()
+	# face movement direction
+	if horiz.length() > 0.2:
+		var target_yaw := atan2(-horiz.x, -horiz.z)
+		rig.rotation.y = lerp_angle(rig.rotation.y, target_yaw, 1.0 - exp(-10.0 * delta))
+	# body shape and camera height follow posture
+	if mode == Locomotion.Mode.WALK or mode == Locomotion.Mode.HOP:
+		_set_capsule(0.35, 1.8)
+	else:
+		_set_capsule(0.3, 0.6)
+	var has := {}
+	for l in LimbBody.LIMBS: has[l] = body.has_limb(l)
+	rig.set_animation_pose(anim.update(delta, mode, horiz.length(), is_on_floor(), has, rig.hip_height()))
+	var cam_h := 1.5 if mode <= Locomotion.Mode.HOP else 0.7
+	_follow_camera(global_position + Vector3(0, cam_h, 0), delta)
+
+func _follow_camera(target: Vector3, delta: float) -> void:
+	_cam_pivot.global_position = _cam_pivot.global_position.lerp(target, 1.0 - exp(-12.0 * delta))
+
+func _push_debris() -> void:
+	for i in get_slide_collision_count():
+		var c := get_slide_collision(i)
+		var rb := c.get_collider() as RigidBody3D
+		if rb:
+			var push_dir := -c.get_normal()
+			push_dir.y = maxf(push_dir.y, 0.0)
+			rb.apply_impulse(push_dir * PUSH, c.get_position() - rb.global_position)
+
+func _ragdoll_torso_pos() -> Vector3:
+	for d in get_tree().get_nodes_in_group("debris"):
+		if d is RigidBody3D and d.get_meta("limb", "") == "torso" and d.get_meta("owner", null) == self:
+			return d.global_position
+	return global_position
+
+func _attack() -> void:
+	pass # wired up in combat task
+
+func _try_pickup() -> void:
+	var best: Pickup
+	var best_d := 2.0
+	for p in get_tree().get_nodes_in_group("pickups"):
+		var d: float = p.global_position.distance_to(global_position + Vector3(0, 0.5, 0))
+		if d < best_d and hands.can_hold(p.item):
+			best = p
+			best_d = d
+	if best and hands.pick_up(best.item):
+		best.remove_from_group("pickups")
+		best.queue_free()
+
+func _spawn_dropped(item: ItemData) -> void:
+	var fwd := rig.global_basis * Vector3.FORWARD
+	Pickup.spawn.call_deferred(get_parent(), item, global_position + fwd * 0.6 + Vector3(0, 1.0, 0))
+
+func _update_held_visual() -> void:
+	var arm := rig.part("arm_r") if rig.part("arm_r") else rig.part("arm_l")
+	var key := ""
+	if hands.held and arm:
+		key = hands.held.id + str(arm.get_instance_id())
+	if key == _held_visual_key:
+		return
+	_held_visual_key = key
+	if _held_visual and is_instance_valid(_held_visual):
+		_held_visual.queue_free()
+	_held_visual = null
+	if key != "":
+		_held_visual = Pickup.make_visual(hands.held)
+		arm.add_child(_held_visual)
+		_held_visual.position = Vector3(0, -0.62, 0)
+		_held_visual.rotation = Vector3(-PI / 2, 0, 0) if hands.held.id == "stick" else Vector3.ZERO
+
+func reset_player() -> void:
+	for d in get_tree().get_nodes_in_group("debris"):
+		d.queue_free()
+	hands.drop()
+	body.reset()
+	rig.build(body)
+	rig.rotation = Vector3.ZERO
+	anim = ProceduralAnim.new()
+	velocity = Vector3.ZERO
+	global_position = spawn_point
+	_set_capsule(0.35, 1.8)
+	_shape.disabled = false
+	_held_visual_key = "x"  # force refresh
+
+func _on_died() -> void:
+	_shape.disabled = true
