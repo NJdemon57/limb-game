@@ -166,3 +166,28 @@ func test_killed_player_collapses() -> void:
 	await _tap("kill")
 	await frames(150)
 	assert_true(_torso_y() < 0.8 and _torso_y() > -0.5, "torso at %f" % _torso_y())
+
+func test_reset_keeps_held_bow_in_world() -> void:
+	await _setup()
+	var bow: Pickup = main.find_pickup("bow")
+	player.global_position = bow.global_position + Vector3(0, 0.2, 0.6)
+	await frames(10)
+	await _tap("pickup")
+	assert_eq(player.hands.held.id, "bow")
+	await _tap("reset")
+	await frames(5)
+	assert_true(main.find_pickup("bow") != null, "bow still exists after reset")
+
+func test_reset_leaves_creature_debris() -> void:
+	main = load("res://scenes/main.tscn").instantiate()
+	add_node(main)
+	player = main.player
+	await frames(10)
+	main.creature.body.kill()
+	await frames(5)
+	var owned := func(): return tree.get_nodes_in_group("debris").filter(func(n): return not n.is_queued_for_deletion() and n.get_meta("owner", main) == main.creature).size()
+	var before: int = owned.call()
+	assert_true(before >= 6, "creature ragdoll exists: %d" % before)
+	await _tap("reset")
+	await frames(5)
+	assert_eq(owned.call(), before, "creature ragdoll untouched by player reset")

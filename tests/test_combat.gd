@@ -59,3 +59,15 @@ func test_wall_blocks_melee() -> void:
 	wall.global_position = Vector3(0, 1, -1)
 	await frames(2)
 	assert_eq(Attack.melee(t[2], Vector3(0, 1.1, 0), Vector3.FORWARD, 3.0, 10.0, null), "")
+
+func test_arrow_falls_when_it_severs_limb() -> void:
+	var t := _target(Vector3(0, 0, -1))
+	await frames(2)
+	t[0].damage("arm_r", 30)  # 10 hp left: the arrow severs it
+	var arm_pos: Vector3 = t[1].part("arm_r").get_node("Hitbox").get_child(0).global_position
+	var arrow := Arrow.fire(t[2], arm_pos + Vector3(0, 0, 4), Vector3.FORWARD, null)
+	await frames(20)
+	assert_false(t[0].has_limb("arm_r"), "arm severed")
+	var y0 := arrow.global_position.y
+	await frames(30)
+	assert_true(is_instance_valid(arrow) and arrow.global_position.y < y0 - 0.2, "arrow falls instead of hanging in the air")

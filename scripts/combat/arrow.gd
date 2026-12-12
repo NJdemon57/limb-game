@@ -50,13 +50,19 @@ func _physics_process(delta: float) -> void:
 			look_at(global_position + linear_velocity, Vector3.UP if absf(linear_velocity.normalized().y) < 0.99 else Vector3.RIGHT)
 		return
 	_stuck = true
+	if limb != "":
+		(hit.collider.get_meta("owner_body") as LimbBody).damage(limb, DAMAGE)
+	var anchor: Node = hit.collider.get_parent() if limb != "" else null
+	if limb != "" and (anchor == null or not is_instance_valid(anchor) or anchor.is_queued_for_deletion()):
+		# the hit severed the limb (or killed the body): nothing to stick into, so drop to the floor
+		collision_mask = BodyRig.LAYER_WORLD | BodyRig.LAYER_DEBRIS
+		linear_velocity = linear_velocity * 0.1
+		gravity_scale = 1.0
+		return
 	freeze = true
 	linear_velocity = Vector3.ZERO
 	var xf := global_transform
 	xf.origin = hit.position
-	if limb != "":
-		(hit.collider.get_meta("owner_body") as LimbBody).damage(limb, DAMAGE)
-	var anchor: Node = hit.collider.get_parent() if limb != "" else null
-	if anchor and is_instance_valid(anchor) and not anchor.is_queued_for_deletion():
+	if anchor:
 		reparent.call_deferred(anchor)
 	set_deferred("global_transform", xf)

@@ -217,6 +217,7 @@ func go_ragdoll() -> Array[RigidBody3D]:
 		out.append(rb)
 		var j := ConeTwistJoint3D.new()
 		j.add_to_group("debris")
+		j.set_meta("owner", get_parent())
 		_spawn_parent().add_child(j)
 		# joint X axis is the twist axis: point it along the limb (down for arms/legs, up for head)
 		var axis := Vector3.UP if l == "head" else Vector3.DOWN

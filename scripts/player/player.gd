@@ -203,9 +203,13 @@ func _update_held_visual() -> void:
 		_held_visual.rotation = Vector3(-PI / 2, 0, 0) if hands.held.id == "stick" else Vector3.ZERO
 
 func reset_player() -> void:
+	# only this player's severed limbs and ragdoll; a creature's corpse stays where it fell
 	for d in get_tree().get_nodes_in_group("debris"):
-		d.queue_free()
-	hands.drop()
+		if d.has_meta("owner") and d.get_meta("owner") == self:
+			d.queue_free()
+	var it := hands.drop()
+	if it:
+		_spawn_dropped(it)  # the item stays in the world instead of vanishing
 	body.reset()
 	rig.build(body)
 	rig.rotation = Vector3.ZERO
