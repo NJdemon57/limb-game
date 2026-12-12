@@ -163,3 +163,56 @@ func test_neck_cut_kills() -> void:
 		rig.apply_wound("head", _front(rig, "head", -3.5), Vector3(0, 0, 1), Wound.Kind.SWORD)
 	assert_false(p[0].alive)
 	assert_eq(_limb_debris("head").size(), 1)
+
+# --- dead bodies and loose pieces ---
+
+func _part_of(rb: RigidBody3D) -> VoxelPart:
+	return rb.get_node("Voxels") as VoxelPart
+
+func test_severed_leg_can_be_cut() -> void:
+	_floor()
+	var p := _make()
+	p[0].remove_limb("leg_l")
+	await frames(30)
+	var leg: RigidBody3D = _limb_debris("leg_l")[0]
+	var c := _part_of(leg).global_position
+	for i in 2:
+		Attack.melee(leg, c + Vector3(0, 1, 0), Vector3.DOWN, 2.0, Wound.Kind.SWORD, 0.0, null)
+	assert_true(_limb_debris("leg_l").size() >= 2, "cut in two: %d pieces" % _limb_debris("leg_l").size())
+
+func test_ragdoll_forearm_drops() -> void:
+	_floor()
+	var p := _make()
+	p[0].kill()
+	await frames(30)
+	var arm: RigidBody3D = _limb_debris("arm_l")[0]
+	var vp := _part_of(arm)
+	var before := _limb_debris("arm_l").size()
+	for i in 2:
+		BodyRig.carve_debris(vp, vp.from_grid(Vector3(2, 3.5, -1)), vp.global_basis * Vector3(0, 0, 1), Wound.Kind.SWORD)
+	assert_eq(_limb_debris("arm_l").size(), before + 1, "forearm came off")
+	assert_eq(vp.grid.count(), 160, "upper arm stays on the joint")
+	assert_false(p[0].alive)
+
+func test_dead_hit_keeps_state() -> void:
+	var p := _make()
+	p[0].kill()
+	await frames(2)
+	var torso: RigidBody3D = _limb_debris("torso")[0]
+	var vp := _part_of(torso)
+	var before := vp.grid.count()
+	var hit := Attack.melee(torso, vp.global_position + Vector3(0, 0, 2), Vector3.FORWARD, 3.0, Wound.Kind.KNIFE, 50.0, null)
+	assert_eq(hit, "torso")
+	assert_true(vp.grid.count() < before, "corpse carved")
+	assert_false(p[0].alive)
+	assert_near(p[0].hp("torso"), 100.0)
+
+func test_tiny_piece_removed() -> void:
+	var holder := Node3D.new()
+	add_node(holder)
+	var rb := BodyRig.spawn_piece(holder, VoxelGrid.new(Vector3i(2, 2, 2)), Transform3D(), "arm_l", Color.WHITE, holder)
+	assert_true(rb != null)
+	var vp := _part_of(rb)
+	BodyRig.carve_debris(vp, vp.from_grid(Vector3(0, 0, -1)), Vector3(0, 0, 1), Wound.Kind.BITE)
+	assert_true(rb.is_queued_for_deletion(), "dust is removed")
+	assert_eq(BodyRig.spawn_piece(holder, VoxelGrid.new(Vector3i(1, 1, 3)), Transform3D(), "arm_l", Color.WHITE, holder), null)

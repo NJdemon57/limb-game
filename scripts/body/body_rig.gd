@@ -147,10 +147,22 @@ func wholeness() -> float:
 		if vp: t += vp.grid.count()
 	return t
 
-## Carves a dead body's part or a loose piece. Never changes the dead body's state.
-## (Filled in by the carvable-corpses step.)
-static func carve_debris(_vp: VoxelPart, _point: Vector3, _dir: Vector3, _kind: int) -> void:
-	pass
+## Carves a dead body's part or a loose piece. Pieces that come loose fall on their own;
+## a piece left with too few voxels is removed. Never changes the dead body's state.
+static func carve_debris(vp: VoxelPart, point: Vector3, dir: Vector3, kind: int) -> void:
+	if vp == null or not is_instance_valid(vp) or vp.debris == null:
+		return
+	var rb := vp.debris
+	if not is_instance_valid(rb) or rb.is_queued_for_deletion():
+		return
+	var pieces := vp.carve_world(point, dir, kind)
+	for piece in pieces:
+		var np := spawn_piece(rb.get_parent(), piece, vp.piece_transform(piece), vp.limb, vp.color, rb.get_meta("owner", null))
+		if np:
+			np.linear_velocity = rb.linear_velocity
+			np.apply_central_impulse(dir.normalized() * 0.4)
+	if vp.grid.count() < MIN_PIECE:
+		rb.queue_free()
 
 ## A loose voxel piece as a physics object. Returns null for dust (too few voxels).
 static func spawn_piece(parent: Node, g: VoxelGrid, xform: Transform3D, l: String, c: Color, owner_node: Node) -> RigidBody3D:
