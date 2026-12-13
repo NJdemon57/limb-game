@@ -1,0 +1,63 @@
+# Sewer map (atmosphere test) — design
+
+Goal: a hand-designed, medium-size level to test the game's atmosphere. No creatures, no player
+body: a walking camera only. A sewer is the hidden access route to a secret underground facility;
+its walls have doorways (no doors yet) that lead to rooms and to abandoned labs.
+
+It lives beside the test level and doesn't change it: own scene, own scripts, own web build.
+
+## Layout (top view, metres; x → east, z ↓ south; walkway level y = 0, street y = 6)
+
+```
+                                    z=-34  rubble (collapsed tunnel)
+                                      │B│
+                           [closet]═══│B│        ┌──── Lab 1 (chemistry) ────┐
+                                      │B│        └────────┬──────────────────┘
+                                      │B│═══ corridor ════╧═══════════╤═══╡  Lab 3       │
+                                      │B│  (checkpoint desk)  ┌─Lab 2─┴┐ [storage] (specimen tanks)
+                                      │B│                     └────────┘ 
+             [maintenance]          ┌─┴─┴─┐
+                  ║                 │  J  │  junction chamber: water basin, pillars, 6 m ceiling
+ outflow ▒════A═══════A═══════A═════│     │
+ grate        ║       ║             └─────┘
+         [shaft room] [closet]
+              ▲ ladder up to the street (manhole)
+```
+
+- **Street** (y = 6): a short dark back alley between two building walls with fences at the
+  ends, a sodium street lamp, a dumpster and the open manhole with its cover beside it. Spawn here.
+- **Shaft**: 1 × 1 m brick shaft from the street down to a small shaft room off tunnel A.
+  A ladder on its wall: stand at it and hold W to climb, S to go down. Dropping down also works.
+- **Tunnel A** (x −7 … 39, along x) and **Tunnel B** (z −6 … −34, along −z): brick vault like
+  the reference photo. A dirty water channel in the middle (1.6 m wide, 0.6 m deep, water at
+  −0.35), raised walkways on both sides, a pipe on brackets along one wall, a few weak warm
+  lamps (some dead, one flickering). Grated footbridges cross the channel. The channel can be
+  stepped into (jump to get out).
+- **Junction J** (x 39 … 51, z −6 … 6): both channels pour into a square basin; walkways around it,
+  pillars, a higher flat ceiling.
+- **Facility** (behind a doorway in tunnel B's east wall at z −18): concrete service corridor with a
+  checkpoint desk, then tiled corridor, flickering fluorescent panels, red emergency lights.
+  Lab 1 (benches, cabinets, papers, overturned stools), Lab 2 (computers, desks), storage, Lab 3
+  (cracked specimen tanks with green glow, operating table, cages).
+- Doorways are 1.2 × 2.1 m gaps with lintels, no doors.
+
+## Camera (`WalkCam`)
+CharacterBody3D capsule, eye at 1.6 m. WASD, Shift run (7 m/s; walk 5), C crouch, Space jump,
+mouse look (click to capture, Esc to release), F flashlight, N noclip fly, 1–8 teleport to points
+of interest (street, shaft, tunnel A, junction, facility door, corridor, lab 1, lab 3).
+Small FPS label + key hint.
+
+## Rendering (gl_compatibility / web)
+- Geometry is merged into one mesh per material per chunk (~4 m tunnel segment or one room):
+  few draw calls, and the 8-lights-per-object limit counts per chunk.
+- Procedural shaders, no textures: brick (world-space, darker/wetter near the floor, streaks),
+  wet concrete (puddle gloss), lab tiles, murky flowing water.
+- Darkness, depth fog, glow for emissive lamps. Only a few lights cast shadows; the flashlight does.
+
+## Build & publish
+`scenes/sewer.tscn` is picked as main scene by the custom export feature `sewer`
+(preset "Web Sewer", `tools/export_sewer_web.sh` → `build/web_sewer`), published to its own artifact
+so the test-level build stays untouched.
+
+## Not now
+Doors, creatures, loot, sound (procedural water/drips is the next atmosphere step).

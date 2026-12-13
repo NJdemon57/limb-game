@@ -77,6 +77,12 @@ the code and helps the user learn Godot.
   `build/web/index.html` and `build/web/index.pck.js`, to the artifact with slug
   `4dd3a1fc-5d32-4169-80b7-da0d17b1bd2b` (get its current version with `get_artifact` first).
   Link: https://claude.ai/artifact/AcQHoz8NDauKvCvW7VyMZU
+- **Sewer map** (atmosphere test, separate from the test level): `scenes/sewer.tscn`, picked as main
+  scene by the export feature `sewer` (`run/main_scene.sewer` in project.godot, preset "Web Sewer").
+  Build with `tools/export_sewer_web.sh` → `build/web_sewer`. Publish to its own artifact, slug
+  `22bd070e-1184-463b-96cb-4b581293dc06` (https://claude.ai/artifact/5HoN6EPzLbvZcEVNwbEQ8D), with
+  `publish_files` of only `index.html` and `index.pck.js` (the engine files are already there).
+  Never publish the sewer to the test-level artifact or the other way round.
 - Visual check: serve `build/web` with `python3 -m http.server 8765`, screenshot with
   Playwright Chromium launched with `--use-gl=angle --use-angle=swiftshader
   --enable-unsafe-swiftshader`. It runs at 1–7 fps, so you only get single frames.
@@ -95,6 +101,10 @@ the code and helps the user learn Godot.
   timing), Gun (shared gun logic). `scripts/items/` — ItemData, GunData, Hands, Pickup (models).
 - `scripts/player/player.gd`, `scripts/creature/creature.gd`, `scripts/items/`,
   `scripts/ui/hud.gd`, `scripts/world/room_builder.gd`, `scripts/main.gd` (test level).
+- `scripts/world/` sewer map: SewerBuilder (layout, rooms, props, lights), LevelKit (merges geometry
+  into one mesh per material per chunk, so the 8-lights-per-object limit counts per chunk),
+  SewerMaterials (procedural brick/concrete/tile/water shaders), LightFlicker, WalkCam (body-less
+  walking camera: F flashlight, N fly, 1–9 teleport, ladders), sewer_level.gd.
 - `docs/specs/` designs, `docs/plans/` plans, `tests/` one file per area.
 
 ## Open items
