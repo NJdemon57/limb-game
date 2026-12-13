@@ -1,3 +1,15 @@
 .godot/
 build/
 .superpowers/
+
+# Claude Code Game Studios: local and per-session files
+.claude/settings.local.json
+CLAUDE.local.md
+project.local.yaml
+production/session-logs/
+production/session-state/*
+!production/session-state/.gitkeep
+.scratch/
+.claude/agent-memory/
+.claude/worktrees/
+docs/consistency-failures.md
