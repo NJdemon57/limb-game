@@ -91,6 +91,7 @@ func _ui() -> void:
 	pause.toggled.connect(func(on: bool): paused = on)
 	box.add_child(pause)
 	box.add_child(_slider("softness", "Bend softness (voxels)", 1, 6, 3, 1))
+	box.add_child(_slider("pivot", "Shoulder pivot (voxels up)", 0, 6, BendBody.SHOULDER_ROWS, 1))
 	var hint := Label.new()
 	hint.text = "Sliders (pick \"Sliders\" above):"
 	box.add_child(hint)
@@ -119,6 +120,8 @@ func _slider(key: String, text: String, lo: float, hi: float, val: float, step: 
 		s.value_changed.connect(func(v: float):
 			body.softness = v * BendBody.VOXEL
 			body.build_meshes())
+	elif key == "pivot":
+		s.value_changed.connect(func(v: float): body.set_shoulder_pivot(v * BendBody.VOXEL))
 	return row
 
 func _unhandled_input(e: InputEvent) -> void:

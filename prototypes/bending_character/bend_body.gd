@@ -4,24 +4,26 @@ extends Node3D
 ## (blended over `softness` metres), so an arm or leg bends like rubber instead of hinging,
 ## and the top of each arm/leg stays fixed to the torso, so the seam never opens.
 ##
-## Layout (metres, feet at y=0, facing -Z): hips at 0.8, torso 0.8..1.5 with a 2-voxel
+## Layout (metres, feet at y=0, facing -Z): hips at 0.8, torso 0.8..1.55 with a 3-voxel
 ## shoulder bar, arms hang from its underside (1.4) touching the body, head on top.
 
 const VOXEL := 0.05
 const COLOR := Color(0.55, 0.6, 0.65)
-const TORSO := Vector3i(12, 14, 7)   # the body between the arms, in voxels
+const TORSO := Vector3i(12, 15, 7)   # the body between the arms, in voxels
 const ARM := Vector3i(4, 14, 4)
 const LEG := Vector3i(5, 16, 5)
 const HEAD := Vector3i(8, 8, 8)
-const SHOULDER_ROWS := 2
+const SHOULDER_ROWS := 3
 const HIP := 0.8
 const NECK_GAP := 0.02
-## The shoulder cap (the shoulder bar's end over each arm, top to bottom) moves with its arm
-## and turns around its own middle; the bend is across the bar towards the neck and down the
-## body's side, over `softness`.
+## The shoulder cap (the shoulder bar's end over each arm, top to bottom) moves with its arm;
+## the bend is across the bar towards the neck and down the body's side, over `softness`.
+## The shoulder turns `shoulder_pivot` metres above the bar's underside: at the bar's top by
+## default, so a raised arm lifts its shoulder up beside the head.
 
 var skel: Skeleton3D
 var softness := 0.15  # length of the bend zone at each joint, metres
+var shoulder_pivot := SHOULDER_ROWS * VOXEL
 var bones := {}       # bone name -> index
 var _parts: Array[MeshInstance3D] = []
 var _material: StandardMaterial3D
@@ -42,12 +44,22 @@ func _ready() -> void:
 	_bone("head", "torso", Vector3(0, TORSO.y * VOXEL, 0))
 	for side in ["l", "r"]:
 		var sx := -1.0 if side == "l" else 1.0
-		var cap := SHOULDER_ROWS * VOXEL / 2.0  # the shoulder turns around the cap's middle
-		_bone("arm_" + side, "torso", Vector3(sx * arm_x, shoulder_y + cap, 0))
-		_bone("fore_" + side, "arm_" + side, Vector3(0, -ARM.y * VOXEL / 2.0 - cap, 0))
+		_bone("arm_" + side, "torso", Vector3(sx * arm_x, shoulder_y + shoulder_pivot, 0))
+		_bone("fore_" + side, "arm_" + side, Vector3(0, -ARM.y * VOXEL / 2.0 - shoulder_pivot, 0))
 		_bone("thigh_" + side, "hips", Vector3(sx * leg_x, 0, 0))
 		_bone("shin_" + side, "thigh_" + side, Vector3(0, -LEG.y * VOXEL / 2.0, 0))
 	skel.reset_bone_poses()
+	build_meshes()
+
+## Moves the shoulder's turning point to `h` metres above the shoulder bar's underside.
+func set_shoulder_pivot(h: float) -> void:
+	shoulder_pivot = h
+	var shoulder_y := TORSO.y * VOXEL - SHOULDER_ROWS * VOXEL
+	for side in ["l", "r"]:
+		var arm: int = bones["arm_" + side]
+		var x := skel.get_bone_rest(arm).origin.x
+		skel.set_bone_rest(arm, Transform3D(Basis(), Vector3(x, shoulder_y + h, 0)))
+		skel.set_bone_rest(bones["fore_" + side], Transform3D(Basis(), Vector3(0, -ARM.y * VOXEL / 2.0 - h, 0)))
 	build_meshes()
 
 func _bone(bname: String, parent: String, pos: Vector3) -> void:
