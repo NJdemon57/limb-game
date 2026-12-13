@@ -82,6 +82,10 @@ the code and helps the user learn Godot.
   --enable-unsafe-swiftshader`. It runs at 1–7 fps, so you only get single frames.
   Stop the server afterwards.
 - Physics layers: 1 world, 2 characters, 4 debris, 8 hitboxes. Voxel size 0.05 m.
+- Bending-limbs test (separate from the game, `prototypes/bending_character/`, ignored by the
+  game via `prototypes/.gdignore`): build with its `export_web.sh` → `build/bending/`, published
+  as its own artifact, slug `bb758368-e0bc-44fe-80fc-75d64d9afcb9`
+  (https://claude.ai/artifact/Q9bgbds3Me5BFthrohSHA8). A new artifact needs all 9 build files.
 
 ## Where things are
 
