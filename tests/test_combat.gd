@@ -52,7 +52,8 @@ func test_repeated_hits_sever_limb() -> void:
 	assert_false(t[0].has_limb("leg_l"))
 	assert_eq(t[0].state("leg_l"), LimbBody.State.STUMP)
 	await frames(1)
-	assert_eq(tree.get_nodes_in_group("debris").size(), 1)
+	# the shin with its knee block, and the chip of the knee block the cut went through
+	assert_eq(tree.get_nodes_in_group("debris").size(), 2)
 
 func test_wall_blocks_melee() -> void:
 	var t := _target(Vector3(0, 0, -2))

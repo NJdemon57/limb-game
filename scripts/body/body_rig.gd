@@ -20,6 +20,9 @@ const MIN_PIECE := 4  # loose pieces smaller than this many voxels are dropped a
 const JOINTS := {"elbow_l": "arm_l", "elbow_r": "arm_r", "knee_l": "leg_l", "knee_r": "leg_r"}
 const KNEE_RANGE := Vector2(-140.0, 0.0)  # ragdoll hinge limits, degrees
 const ELBOW_RANGE := Vector2(0.0, 140.0)
+## Joint blocks: a voxel cube at each shoulder, elbow, hip and knee that fills the gap when
+## the joint bends. Drawn this much smaller so it never flickers against straight limbs.
+const JOINT_SHRINK := 0.98
 
 @export var color := Color(0.55, 0.6, 0.65)
 ## Part sizes. Override keys to change proportions (creature uses this).
@@ -43,6 +46,7 @@ var _mesh_offset := {}  # limb -> Vector3 offset of the mesh from its pivot
 var _lower := {}        # arm/leg -> elbow/knee pivot Node3D (child of the limb's pivot)
 var _lower_offset := {} # arm/leg -> offset of the lower segment's mesh from its pivot
 var _seg_len := {}      # arm/leg -> [upper length, lower length] in metres
+var _blocks := {}       # joint name (shoulder_l, elbow_l, hip_l, knee_l, ...) -> its VoxelPart
 
 func _size(key: String) -> Vector3:
 	return proportions[key]
@@ -64,6 +68,7 @@ func build(b: LimbBody) -> void:
 		_root.queue_free()
 	_parts.clear()
 	_lower.clear()
+	_blocks.clear()
 	reaction.clear()
 	_root = Node3D.new()
 	_root.name = "Root"
@@ -87,6 +92,8 @@ func build(b: LimbBody) -> void:
 			_parts[l].queue_free()
 			_parts.erase(l)
 			_lower.erase(l)
+			_blocks.erase(_root_joint(l))
+			_blocks.erase(_mid_joint(l))
 
 ## An arm or leg: an upper segment hanging from pivot_pos and a lower one hanging from the
 ## elbow/knee at its end. Splits the limb's voxels in half (the lower gets any odd one).
@@ -109,6 +116,45 @@ func _add_limb(l: String, parent: Node3D, pivot_pos: Vector3, size: Vector3, top
 	_lower[l] = joint
 	_lower_offset[l] = vp.position
 	_seg_len[l] = [up_len, low_len]
+	# joint blocks, as wide as the limb. A shoulder's top lines up with the upper arm's top;
+	# a hip sits on its pivot (its top half hides in the torso).
+	var block := Vector3i(cells.x, cells.x, cells.z)
+	var root_y := top_ext - cells.x * VOXEL / 2.0 if top_ext > 0.0 else 0.0
+	_add_block(_root_joint(l), l, _parts[l], root_y, block)
+	_add_block(_mid_joint(l), l, joint, 0.0, block)
+
+## shoulder_l / hip_r ... for an arm/leg.
+static func _root_joint(l: String) -> String:
+	return ("shoulder_" if l.begins_with("arm") else "hip_") + l.substr(4)
+
+## elbow_l / knee_r ... for an arm/leg.
+static func _mid_joint(l: String) -> String:
+	return ("elbow_" if l.begins_with("arm") else "knee_") + l.substr(4)
+
+## A joint block on `pivot`: a holder node there (turned by half the pivot's pose, the other
+## way, see _turn_blocks) holding the block's voxels `y` below it.
+func _add_block(jname: String, l: String, pivot: Node3D, y: float, cells: Vector3i) -> void:
+	var holder := Node3D.new()
+	holder.name = jname
+	pivot.add_child(holder)
+	var vp := VoxelPart.new()
+	vp.setup(VoxelGrid.new(cells, VoxelGrid.Anchor.NONE), l, _part_color(l), body, self)
+	vp.segment = "joint"
+	vp.set_meta("joint", jname)
+	vp.position = Vector3(0, y, 0)
+	vp.mesh_instance.scale = Vector3.ONE * JOINT_SHRINK
+	holder.add_child(vp)
+	_blocks[jname] = vp
+
+## Each joint block sits halfway between the two pieces it joins.
+func _turn_blocks() -> void:
+	for n in _blocks:
+		var b := joint_block(n)
+		if b == null:
+			continue
+		var holder := b.get_parent() as Node3D
+		var pivot := holder.get_parent() as Node3D
+		holder.quaternion = Quaternion.IDENTITY.slerp(pivot.quaternion, 0.5).inverse()
 
 func _add_part(limb: String, parent: Node3D, pivot_pos: Vector3, mesh_off: Vector3, size: Vector3) -> void:
 	var pivot := Node3D.new()
@@ -158,6 +204,15 @@ func voxel_part(l: String) -> VoxelPart:
 	var p := part(l)
 	return p.get_node_or_null("Voxels") as VoxelPart if p else null
 
+## A live joint block by name (shoulder_l, elbow_r, hip_l, knee_r, ...), or null.
+func joint_block(jname: String) -> VoxelPart:
+	var vp = _blocks.get(jname)
+	if vp == null or not is_instance_valid(vp) or vp.is_queued_for_deletion() or vp.rig != self:
+		return null
+	if (lower(vp.limb) if JOINTS.has(jname) else part(vp.limb)) == null:
+		return null
+	return vp
+
 ## Elbow/knee pivot of an arm/leg, or null (no such joint, or the lower segment is gone).
 func lower(l: String) -> Node3D:
 	var p = _lower.get(l)
@@ -206,17 +261,57 @@ func hand_point(l: String) -> Vector3:
 func apply_wound(l: String, point: Vector3, dir: Vector3, kind: int) -> int:
 	return apply_wound_part(voxel_part(l), point, dir, kind)
 
-## Carves a wound into the live segment that was hit. Loose pieces fall as debris; the body
-## learns if the limb stopped working (hand/foot gone, or cut through above the elbow/knee)
-## or is gone entirely. A cut that frees the elbow/knee drops the lower segment together with
-## the piece it hangs from. Returns voxels removed.
+## Carves a wound into the live segment that was hit, and the same wound into the parts
+## next to it that it overlaps (joint blocks and the segments they join; torso -> hips).
+## Loose pieces fall as debris; the body learns if the limb stopped working (hand/foot gone,
+## or cut through above the elbow/knee) or is gone entirely. A cut that frees the elbow/knee
+## drops the lower segment (and its block) together with the piece it hangs from.
+## Returns voxels removed.
 func apply_wound_part(vp: VoxelPart, point: Vector3, dir: Vector3, kind: int) -> int:
 	if vp == null or not is_instance_valid(vp) or vp.rig != self or not body.alive:
 		return 0
+	var parts: Array = [vp]
+	parts.append_array(_wound_neighbours(vp))
+	var before := {}
+	for p in parts:
+		before[p] = p.grid.count()
+	var pieces := {vp: vp.carve_world(point, dir, kind)}
+	for p in parts.slice(1):
+		pieces[p] = p.carve_near(vp.last_hit, dir, kind)
+	# blocks first, then forearms/shins, then the rest: an upper segment may drop its lower
+	var order := {"joint": 0, "lower": 1}
+	parts.sort_custom(func(a, b): return order.get(a.segment, 2) < order.get(b.segment, 2))
+	var removed := 0
+	for p in parts:
+		removed += before[p] - p.grid.count()
+		if is_instance_valid(p) and p.rig == self:
+			_after_wound(p, pieces[p], dir)
+	return removed
+
+## The parts a wound on vp spills into.
+func _wound_neighbours(vp: VoxelPart) -> Array:
 	var l := vp.limb
-	var before := vp.grid.count()
-	var pieces := vp.carve_world(point, dir, kind)
-	var knee_piece: RigidBody3D = null
+	var out := []
+	match vp.segment:
+		"joint":
+			out = [voxel_part(l)]
+			if JOINTS.has(vp.get_meta("joint")):
+				out.append(lower_voxel_part(l))
+		"lower":
+			out = [joint_block(_mid_joint(l))]
+		_:
+			if l == "torso":
+				out = [joint_block("hip_l"), joint_block("hip_r")]
+			elif l != "head":
+				out = [joint_block(_root_joint(l)), joint_block(_mid_joint(l))]
+	return out.filter(func(p): return p != null)
+
+## Spawns a carved part's loose pieces and applies what the cut means for the limb.
+func _after_wound(vp: VoxelPart, pieces: Array, dir: Vector3) -> void:
+	var l := vp.limb
+	var knee_piece: RigidBody3D = null  # the loose piece the elbow/knee hangs from
+	var biggest: RigidBody3D = null     # the largest loose piece
+	var most := 0
 	for piece in pieces:
 		var rb := spawn_piece(_spawn_parent(), piece, vp.piece_transform(piece), l, vp.color, get_parent())
 		if rb:
@@ -224,25 +319,30 @@ func apply_wound_part(vp: VoxelPart, point: Vector3, dir: Vector3, kind: int) ->
 			rb.apply_central_impulse(dir.normalized() * 0.6)
 			if _holds_bottom(piece):
 				knee_piece = rb
-	var removed := before - vp.grid.count()
+			if piece.count() > most:
+				biggest = rb
+				most = piece.count()
+	if vp.segment == "joint":
+		if vp.grid.count() == 0:
+			vp.queue_free()
+		return
 	if vp.segment == "lower":
 		if vp.grid.count() == 0:
-			lower(l).queue_free()
-			_lower.erase(l)
+			_drop_lower(l, biggest)  # the elbow/knee block goes with the falling forearm/shin
 			body.disable_limb(l)
 		elif not vp.grid.end_attached():
 			body.disable_limb(l)
-		return removed
+		return
 	if lower(l) and not vp.grid.end_attached(1):
 		_drop_lower(l, knee_piece)
 	if vp.grid.count() == 0:
+		_drop_parts(l, [joint_block(_root_joint(l))], null)
 		part(l).queue_free()
 		_parts.erase(l)
 		_lower.erase(l)
 		body.remove_limb(l)
 	elif not l in LimbBody.VITAL and lower(l) == null:
 		body.disable_limb(l)
-	return removed
 
 ## True if a loose piece holds voxels from its part's bottom row (the elbow/knee row).
 static func _holds_bottom(piece: VoxelGrid) -> bool:
@@ -253,18 +353,26 @@ static func _holds_bottom(piece: VoxelGrid) -> bool:
 			return true
 	return false
 
-## The forearm/shin comes off: it joins the loose piece it hangs from, or falls on its own.
+## The forearm/shin comes off with its elbow/knee block: they join the loose piece they hang
+## from, or fall on their own.
 func _drop_lower(l: String, into: RigidBody3D) -> void:
-	var lvp := lower_voxel_part(l)
-	if lvp:
+	_drop_parts(l, [lower_voxel_part(l), joint_block(_mid_joint(l))], into)
+	lower(l).queue_free()
+	_lower.erase(l)
+
+## Moves the live parts in vps that still have voxels into `into`, or into a new debris body
+## made where the first one is. Returns the body (null if nothing moved).
+func _drop_parts(l: String, vps: Array, into: RigidBody3D) -> RigidBody3D:
+	for v in vps:
+		if v == null or not is_instance_valid(v) or v.is_queued_for_deletion() or v.grid.count() == 0:
+			continue
 		if into == null or not is_instance_valid(into):
 			into = _debris_body(l, get_parent(), 0)
 			_spawn_parent().add_child(into)
-			into.global_transform = lvp.global_transform
+			into.global_transform = v.global_transform
 			into.linear_velocity = _owner_velocity()
-		_move_into(lvp, into)
-	lower(l).queue_free()
-	_lower.erase(l)
+		_move_into(v, into)
+	return into
 
 ## Moves a voxel part into a debris body, where it is now, with its own box collider.
 static func _move_into(vp: VoxelPart, rb: RigidBody3D) -> void:
@@ -276,7 +384,8 @@ static func _move_into(vp: VoxelPart, rb: RigidBody3D) -> void:
 	rb.add_child(vp)
 	vp.global_transform = xf
 	_add_box_collider(rb, vp, vp.transform)
-	rb.mass = clampf(rb.mass + vp.grid.count() / 300.0, 0.2, 3.0)
+	if vp.segment != "joint":  # a joint block mostly overlaps its limb: no extra weight
+		rb.mass = clampf(rb.mass + vp.grid.count() / 300.0, 0.2, 3.0)
 
 ## How much of the body is left: live voxels plus head and torso health. Drops on any hit.
 func wholeness() -> float:
@@ -286,18 +395,26 @@ func wholeness() -> float:
 		if vp: t += vp.grid.count()
 		var lvp := lower_voxel_part(l)
 		if lvp: t += lvp.grid.count()
+	for n in _blocks:
+		var b := joint_block(n)
+		if b: t += b.grid.count()
 	return t
 
 ## Carves a dead body's part or a loose piece. Pieces that come loose fall on their own;
 ## a piece left with too few voxels is removed. A ragdoll upper arm/thigh cut through at the
 ## elbow/knee lets go of its forearm/shin. Never changes the dead body's state.
-static func carve_debris(vp: VoxelPart, point: Vector3, dir: Vector3, kind: int) -> void:
+## The same wound also cuts the other voxel parts of the same body where it overlaps them
+## (near: carve only the overlap, see VoxelPart.carve_near).
+static func carve_debris(vp: VoxelPart, point: Vector3, dir: Vector3, kind: int, near := false) -> void:
 	if vp == null or not is_instance_valid(vp) or vp.debris == null:
 		return
 	var rb := vp.debris
 	if not is_instance_valid(rb) or rb.is_queued_for_deletion():
 		return
-	var pieces := vp.carve_world(point, dir, kind)
+	var siblings := [] if near else rb.get_children().filter(func(c): return c is VoxelPart and c != vp and not c.is_queued_for_deletion())
+	var pieces := vp.carve_near(point, dir, kind) if near else vp.carve_world(point, dir, kind)
+	for s in siblings:
+		carve_debris(s, vp.last_hit, dir, kind, true)
 	for piece in pieces:
 		var np := spawn_piece(rb.get_parent(), piece, vp.piece_transform(piece), vp.limb, vp.color, rb.get_meta("owner", null))
 		if np:
@@ -375,7 +492,7 @@ func react(vp: VoxelPart, point: Vector3, dir: Vector3, kind: int) -> void:
 	var feel: Dictionary = Wound.FEEL.get(kind, Wound.FEEL[Wound.Kind.BLUNT])
 	var d := dir.normalized()
 	var l := vp.limb
-	if vp.segment == "lower":
+	if vp.segment == "lower" or (vp.segment == "joint" and JOINTS.has(vp.get_meta("joint"))):
 		var jkey := ""
 		for k in JOINTS:
 			if JOINTS[k] == l: jkey = k
@@ -411,6 +528,7 @@ func set_animation_pose(pose: Dictionary) -> void:
 		var p := lower(JOINTS[l]) if JOINTS.has(l) else part(l)
 		if p:
 			p.rotation = pose[l]
+	_turn_blocks()
 
 func _spawn_parent() -> Node:
 	var t := get_tree()
@@ -442,9 +560,15 @@ func _to_rigid(l: String, with_lower := true) -> RigidBody3D:
 	_spawn_parent().add_child(rb)
 	rb.global_transform = xf
 	rb.linear_velocity = _owner_velocity()
+	var root_block := joint_block(_root_joint(l)) if _seg_len.has(l) else null
+	if root_block:
+		_move_into(root_block, rb)
 	var lvp := lower_voxel_part(l)
 	if with_lower and lvp:
+		var mid_block := joint_block(_mid_joint(l))
 		_move_into(lvp, rb)
+		if mid_block:
+			_move_into(mid_block, rb)
 	return rb
 
 ## The ragdoll's forearm/shin as its own body, hinged to its upper segment at the elbow/knee.
@@ -457,7 +581,10 @@ func _lower_to_rigid(l: String, upper_rb: RigidBody3D) -> RigidBody3D:
 	_spawn_parent().add_child(rb)
 	rb.global_transform = lp.global_transform
 	rb.linear_velocity = _owner_velocity()
+	var mid_block := joint_block(_mid_joint(l))
 	_move_into(lvp, rb)
+	if mid_block:
+		_move_into(mid_block, rb)
 	var j := HingeJoint3D.new()
 	j.add_to_group("debris")
 	j.set_meta("owner", get_parent())

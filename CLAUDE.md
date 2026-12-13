@@ -29,6 +29,11 @@ the code and helps the user learn Godot.
   or it is cut through above the elbow/knee (then it's a stump); empty = gone.
   Only head and torso have health (player 30/100, creature 90/300); either reaching 0 kills.
 - Each arm/leg is two voxel segments (upper + lower) joined at an elbow/knee.
+- Joint blocks: a voxel cube (limb-wide) at each shoulder, elbow, hip and knee
+  (`BodyRig.joint_block()`), turned half the joint's angle so bent limbs look connected;
+  hidden inside straight limbs. Wounds spill between a block and the segments it joins
+  (and torso -> hips, never legs -> torso); a dropped forearm/shin or severed limb takes its
+  blocks; ragdoll cuts carve the other parts in the same body. Blocks add no mass.
 - Dead bodies and loose pieces stay cuttable.
 - Movement depends on limbs left: walk (2 legs), hop (1 leg, costs stamina), crawl (arms
   only), wriggle (none). Walk 5 m/s, run (Shift) 7 m/s, crouch (C) 2.5 m/s.
@@ -95,4 +100,10 @@ the code and helps the user learn Godot.
 - Arrows stuck in a piece vanish when that piece is cut to dust.
 - The rifle is held in one hand (no two-handed pose); `BodyRig.reach()` could place the other hand.
 - While aiming in first person the muzzle flash hides behind the rear sight (only its light shows).
+- Save before joint blocks: branch `backup/before-joint-blocks` (the user may switch to
+  bending/skinned limbs from there if they don't like the blocks). GitHub refuses tag pushes
+  from this environment; use branches as save points.
+- Ragdoll cuts don't spill between separate bodies (an upper arm's cut never reaches the
+  elbow block riding in the forearm's body). A cut right through a joint drops a chip of the
+  block as its own piece.
 - The GitHub repository is public; the user hasn't said whether to make it private.

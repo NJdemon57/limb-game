@@ -154,7 +154,8 @@ func test_cut_at_hip_removes_leg() -> void:
 		rig.apply_wound("leg_l", _front(rig, "leg_l", 3.5), Vector3(0, 0, 1), Wound.Kind.SWORD)
 	assert_eq(p[0].state("leg_l"), LimbBody.State.GONE)
 	assert_eq(rig.part("leg_l"), null)
-	assert_eq(_limb_debris("leg_l").size(), 1)
+	var legs := _limb_debris("leg_l").filter(func(b): return _voxel_parts(b).size() >= 3)
+	assert_eq(legs.size(), 1, "thigh, knee block and shin fall as one (the cut hip block falls in pieces beside it)")
 
 func test_neck_cut_kills() -> void:
 	var p := _make()
@@ -239,7 +240,9 @@ func test_ragdoll_part_cut_to_nothing() -> void:
 	vp.grid.carve(all.slice(0, all.size() - 2))
 	BodyRig.carve_debris(vp, vp.from_grid(Vector3(0, 6.5, -1)), vp.global_basis * Vector3(0, 0, 1), Wound.Kind.SWORD)
 	await frames(30)
-	assert_false(is_instance_valid(arm), "freed")
+	assert_false(is_instance_valid(vp), "upper arm freed")
+	assert_true(is_instance_valid(arm), "its shoulder block keeps the body")
+	assert_eq(_voxel_parts(arm).map(func(v): return v.segment), ["joint"])
 	assert_true(_limb_debris("torso").size() == 1, "rest of the corpse is fine")
 
 # --- two-segment limbs (knees and elbows) ---
@@ -289,7 +292,7 @@ func test_severed_arm_keeps_forearm() -> void:
 	await frames(1)
 	var rbs := _limb_debris("arm_l")
 	assert_eq(rbs.size(), 1)
-	assert_eq(_voxel_parts(rbs[0]).size(), 2, "upper arm and forearm fall together")
+	assert_eq(_voxel_parts(rbs[0]).size(), 4, "upper arm and forearm fall together, with their joint blocks")
 
 func test_shin_hit_carves_shin() -> void:
 	var p := _make()
@@ -328,7 +331,7 @@ func test_cut_through_thigh_drops_shin_with_it() -> void:
 	assert_eq(rig.lower("leg_r"), null)
 	var rbs := _limb_debris("leg_r")
 	assert_eq(rbs.size(), 1)
-	assert_eq(_voxel_parts(rbs[0]).size(), 2, "lower thigh and the shin fall as one piece")
+	assert_eq(_voxel_parts(rbs[0]).size(), 3, "lower thigh, knee block and shin fall as one piece")
 
 func test_ragdoll_after_lower_lost() -> void:
 	var p := _make()
@@ -364,7 +367,7 @@ func test_compound_piece_survives_shin_dust() -> void:
 	BodyRig.carve_debris(shin, shin.global_position, Vector3(0, 0, 1), Wound.Kind.SWORD)
 	await frames(2)
 	assert_true(is_instance_valid(rb) and not rb.is_queued_for_deletion(), "thigh still there")
-	assert_eq(_voxel_parts(rb).filter(func(v): return not v.is_queued_for_deletion()).size(), 1)
+	assert_eq(_voxel_parts(rb).filter(func(v): return not v.is_queued_for_deletion()).size(), 3, "thigh, hip and knee blocks")
 
 func test_knee_only_bends_backward_in_ragdoll() -> void:
 	var p := _make()

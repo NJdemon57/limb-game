@@ -5,7 +5,8 @@ extends Node3D
 
 var grid: VoxelGrid
 var limb := ""
-var segment := "upper"  # arms/legs: "upper" (upper arm, thigh) or "lower" (forearm, shin)
+var segment := "upper"  # arms/legs: "upper" (upper arm, thigh) or "lower" (forearm, shin); "joint" for joint blocks
+var last_hit := Vector3.ZERO  # world centre of the cell the last carve_world started from
 var color := Color.WHITE
 var owner_body: LimbBody
 var rig: Node          # the live BodyRig, or null on debris
@@ -81,6 +82,7 @@ func carve_world(point: Vector3, dir: Vector3, kind: int) -> Array:
 		cell = Vector3i(clampi(int(floor(inside.x)), 0, grid.size.x - 1), clampi(int(floor(inside.y)), 0, grid.size.y - 1), clampi(int(floor(inside.z)), 0, grid.size.z - 1))
 	else:
 		cell = h.cell
+	last_hit = from_grid(grid.cell_center(cell))
 	if grid.carve(Wound.cells(kind, cell, d, grid.size)) == 0:
 		return []
 	var pieces := grid.split_disconnected()
@@ -91,3 +93,14 @@ func carve_world(point: Vector3, dir: Vector3, kind: int) -> Array:
 func piece_transform(piece: VoxelGrid) -> Transform3D:
 	var centre := Vector3(piece.offset - grid.offset) + Vector3(piece.size) / 2.0
 	return global_transform * Transform3D(Basis(), (centre - Vector3(grid.size) / 2.0) * BodyRig.VOXEL)
+
+## The same wound as carve_world, started from the cell at world `point` with no search for
+## solid cells: carves only where the wound overlaps this grid (a neighbouring part's hit).
+func carve_near(point: Vector3, dir: Vector3, kind: int) -> Array:
+	var g := to_grid(point)
+	var cell := Vector3i(floori(g.x), floori(g.y), floori(g.z))
+	if grid.carve(Wound.cells(kind, cell, dir_to_grid(dir), grid.size)) == 0:
+		return []
+	var pieces := grid.split_disconnected()
+	rebuild()
+	return pieces
