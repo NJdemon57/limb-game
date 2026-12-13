@@ -121,3 +121,69 @@ func test_sewer_scene_loads() -> void:
 	await frames(3)
 	assert_true(lvl.find_child("WalkCam", true, false) != null, "camera spawned")
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+# ---- the voxel grid
+
+func _grid(root: Node3D) -> VoxelWorld:
+	return root.get_meta("voxels")
+
+func test_grid_is_solid_in_walls_and_vault_and_empty_in_the_tunnel() -> void:
+	var root := await _level()
+	var g := _grid(root)
+	assert_true(g != null, "level keeps its voxel grid")
+	assert_true(g.is_solid(Vector3(10.05, 1.05, -2.35)), "north wall of tunnel A")
+	assert_true(g.is_solid(Vector3(10.05, 1.05, 2.35)), "south wall of tunnel A")
+	assert_true(g.is_solid(Vector3(10.05, 4.75, 0.05)), "top of the vault")
+	assert_false(g.is_solid(Vector3(10.05, 1.05, 1.55)), "air above the walkway")
+	assert_false(g.is_solid(Vector3(10.05, 4.45, 0.05)), "air under the vault top")
+	assert_false(g.is_solid(Vector3(10.05, -0.25, 0.05)), "the water channel is open")
+	assert_true(g.is_solid(Vector3(10.05, -0.05, 1.55)), "walkway")
+	# the vault is a stepped curve, not a flat ceiling: at the side it is lower than in the middle
+	assert_true(g.is_solid(Vector3(10.05, 3.75, -2.05)), "vault comes down at the side")
+	assert_false(g.is_solid(Vector3(10.05, 3.75, 0.05)), "but is high in the middle")
+
+func test_doorway_cells_are_empty_and_their_sides_solid() -> void:
+	var root := await _level()
+	var g := _grid(root)
+	for d: Dictionary in SewerBuilder.DOORS:
+		var c: Vector3 = d.pos + Vector3(0, 1.05, 0)
+		var side: Vector3 = d.normal.cross(Vector3.UP)
+		assert_false(g.is_solid(c), "doorway at %s is empty" % d.pos)
+		assert_true(g.is_solid(c + side * 0.75), "wall beside doorway at %s" % d.pos)
+		assert_true(g.is_solid(c - side * 0.75), "wall beside doorway at %s" % d.pos)
+		assert_true(g.is_solid(d.pos + Vector3(0, 2.15, 0)), "lintel over doorway at %s" % d.pos)
+
+func test_every_snapped_collider_sits_in_solid_voxels() -> void:
+	var root := await _level()
+	var g := _grid(root)
+	var n := 0
+	for cs: CollisionShape3D in root.find_children("*", "CollisionShape3D", true, false):
+		if cs.has_meta("snapped"):
+			n += 1
+			if not g.is_solid(cs.global_position):
+				_fail("collider at %s is not in the grid" % cs.global_position)
+				return
+	assert_true(n > 100, "snapped colliders: %d" % n)
+
+func test_voxel_meshes_lie_on_the_grid() -> void:
+	var root := await _level()
+	var checked := 0
+	for mi: MeshInstance3D in root.find_children("*_vox*", "MeshInstance3D", true, false):
+		var verts: PackedVector3Array = mi.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+		for i in range(0, verts.size(), 97):
+			var v := mi.global_transform * verts[i]
+			var off := (v * 10.0 - (v * 10.0).round()).abs()
+			if off.x > 0.001 or off.y > 0.001 or off.z > 0.001:
+				_fail("%s vertex %s is off the 10 cm grid" % [mi.name, v])
+				return
+			checked += 1
+	assert_true(checked > 500, "vertices checked: %d" % checked)
+
+func test_build_fits_the_time_budget() -> void:
+	var root := Node3D.new()
+	add_node(root)
+	var t := Time.get_ticks_msec()
+	SewerBuilder.build(root)
+	var ms := Time.get_ticks_msec() - t
+	print("    sewer build: %d ms, %d cells" % [ms, _grid(root).solid_cells()])
+	assert_true(ms < 4000, "build took %d ms" % ms)

@@ -4,7 +4,9 @@ extends Node3D
 var cam: WalkCam
 
 func _ready() -> void:
+	var t := Time.get_ticks_msec()
 	SewerBuilder.build(self)
+	print("sewer build: %d ms, %d voxels" % [Time.get_ticks_msec() - t, (get_meta("voxels") as VoxelWorld).solid_cells()])
 	cam = WalkCam.new()
 	cam.position = SewerBuilder.SPAWN + Vector3(0, 0.05, 0)
 	cam.rotation.y = SewerBuilder.SPAWN_YAW

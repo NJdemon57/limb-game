@@ -61,3 +61,22 @@ so the test-level build stays untouched.
 
 ## Not now
 Doors, creatures, loot, sound (procedural water/drips is the next atmosphere step).
+
+## Voxel version (decided 2026-12-13)
+
+The whole map is built from 10 cm voxels, stored as a real grid so walls can become breakable
+later. Same layout, rooms and lights.
+
+- **Grid**: `VoxelWorld`, run-length rows along x (key (y, z) → runs [x0, x1, material id]).
+  Cell i spans [i·0.1, (i+1)·0.1). Coordinates convert with `roundi(v * 10)`, never `floor(v / 0.1)`.
+- **Rasterising**: every piece the builder adds becomes cells. Axis-aligned boxes snap to the grid;
+  anything thinner than one voxel becomes one voxel thick. Rotated boxes, cylinders, spheres and
+  tires are filled cell by cell (a cell is solid if its centre is inside). The vault, the pipes and
+  the junction's arched walls are prisms tested in 2D cross-section, so the arch is a stepped curve.
+  Only paper-thin decals (papers, stains) and very thin wires stay smooth, off-grid.
+- **Mesh**: the solid runs of each piece are merged into boxes (greedy along y, then z) and drawn
+  as one merged mesh per material per chunk, as before. The shaders draw each 10 cm cube: per-cube
+  tint, darker cube edges, and wetness/slime/puddles decided per cube.
+- **Not grid**: water planes, glass (transparent), Label3D signs, papers.
+- **Collision**: still box colliders (snapped to the grid). Breakable walls later need chunk meshes
+  and collision rebuilt from the grid.

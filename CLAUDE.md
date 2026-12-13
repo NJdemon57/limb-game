@@ -101,10 +101,14 @@ the code and helps the user learn Godot.
   timing), Gun (shared gun logic). `scripts/items/` — ItemData, GunData, Hands, Pickup (models).
 - `scripts/player/player.gd`, `scripts/creature/creature.gd`, `scripts/items/`,
   `scripts/ui/hud.gd`, `scripts/world/room_builder.gd`, `scripts/main.gd` (test level).
-- `scripts/world/` sewer map: SewerBuilder (layout, rooms, props, lights), LevelKit (merges geometry
-  into one mesh per material per chunk, so the 8-lights-per-object limit counts per chunk),
-  SewerMaterials (procedural brick/concrete/tile/water shaders), LightFlicker, WalkCam (body-less
-  walking camera: F flashlight, N fly, 1–9 teleport, ladders), sewer_level.gd.
+- `scripts/world/` sewer map, **built from 10 cm voxels**: SewerBuilder (layout, rooms, props,
+  lights), LevelKit (rasterises every piece into the grid — snapped boxes, shapes by inside test,
+  prisms for the vault/pipes/arched walls — and draws it as merged grid-aligned boxes, one mesh per
+  material per chunk, so the 8-lights-per-object limit counts per chunk; pieces under 2 cm stay
+  smooth decals), VoxelWorld (the grid: run-length rows along x, `roundi(v * 10)` for boundaries;
+  the level keeps it as meta "voxels"), SewerMaterials (shaders that draw the cubes: per-cube
+  tint, cube edges, bricks 3x1 voxels), LightFlicker, WalkCam (body-less walking camera:
+  F flashlight, N fly, 1–9 teleport, ladders), sewer_level.gd (prints the build time).
 - `docs/specs/` designs, `docs/plans/` plans, `tests/` one file per area.
 
 ## Open items
@@ -124,4 +128,7 @@ the code and helps the user learn Godot.
 - Ragdoll cuts don't spill between separate bodies (an upper arm's cut never reaches the
   elbow block riding in the forearm's body). A cut right through a joint drops a chip of the
   block as its own piece.
+- Sewer map: the mesh is drawn from each piece's merged runs, not re-meshed from the grid, and
+  collision is still box colliders. Breakable walls will need chunk meshes and collision rebuilt
+  from VoxelWorld. Build is ~0.3 s native, ~0.7 s in the browser (1.9 M voxels).
 - The GitHub repository is public; the user hasn't said whether to make it private.

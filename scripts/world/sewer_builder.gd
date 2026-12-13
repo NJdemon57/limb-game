@@ -31,7 +31,6 @@ const WALL_H := 2.4       # straight wall height, the vault starts here
 const CH_HALF := 0.8      # half width of the water channel
 const CH_BOTTOM := -0.6
 const WATER_Y := -0.35
-const VAULT_FACETS := 12
 const DOOR_W := 1.2
 const DOOR_H := 2.1
 
@@ -48,6 +47,7 @@ static func build(parent: Node3D) -> void:
 	var b := SewerBuilder.new()
 	b.root = parent
 	b.kit = LevelKit.new(parent)
+	parent.set_meta("voxels", b.kit.voxels)
 	b.rng.seed = 7071
 	b._materials()
 	b._environment()
@@ -74,7 +74,7 @@ func _materials() -> void:
 	m.concrete = SewerMaterials.concrete()
 	m.concrete_dry = SewerMaterials.concrete(Color(0.33, 0.33, 0.31), 0.0)
 	m.asphalt = SewerMaterials.concrete(Color(0.14, 0.14, 0.15), 0.7)
-	m.tiles_wall = SewerMaterials.tiles(Color(0.46, 0.5, 0.47), 0.25, 0.07)
+	m.tiles_wall = SewerMaterials.tiles(Color(0.46, 0.5, 0.47), 0.2, 0.07)
 	m.tiles_floor = SewerMaterials.tiles(Color(0.34, 0.35, 0.33), 0.4, 0.05)
 	m.rust = SewerMaterials.plain(Color(0.3, 0.17, 0.1), 0.7, 0.5)
 	m.steel = SewerMaterials.plain(Color(0.4, 0.42, 0.44), 0.45, 0.7)
@@ -397,24 +397,23 @@ func _tunnel(node_name: String, origin: Vector3, dir: Vector3, length: float, do
 					gaps.append([d[0] - u0, DOOR_W, DOOR_H])
 			var vwall: float = s * (HALF_W + WALL_T * 0.5)
 			_wall_run(m.brick, T * Vector3(u0, 0, vwall), T * Vector3(u1, 0, vwall), WALL_T, CH_BOTTOM, WALL_H, gaps)
-			# kerb stones along the channel edge
-			kit.box(m.concrete_dry, Vector3(seg_len, 0.04, 0.16), L.call(uc, 0.02, s * (CH_HALF + 0.08)), false)
-		# vault
-		for i in VAULT_FACETS:
-			var th := (i + 0.5) * PI / VAULT_FACETS
-			var rm := HALF_W + WALL_T * 0.5
-			var chord := 2.0 * (HALF_W + WALL_T) * sin(PI / (2.0 * VAULT_FACETS)) + 0.06
-			var xf: Transform3D = L.call(uc, WALL_H + rm * sin(th), rm * cos(th)) * Transform3D(Basis(Vector3.RIGHT, PI / 2 - th), Vector3.ZERO)
-			kit.box(m.brick, Vector3(seg_len, WALL_T, chord), xf, false)
-		# pipe on brackets along the left wall, above the doorways
-		var pipe_xf: Transform3D = L.call(uc, 2.25, -HALF_W + 0.2) * Transform3D(Basis(Vector3.BACK, PI / 2), Vector3.ZERO)
-		_cyl(m.rust, 0.11, seg_len, pipe_xf, 10)
+		# vault: a ring of voxels round the tunnel axis, so it steps like a curve
+		var rin := HALF_W * HALF_W
+		var rout := (HALF_W + WALL_T) * (HALF_W + WALL_T)
+		kit.prism(m.brick, T, u0, u1, WALL_H, WALL_H + HALF_W + WALL_T, -HALF_W - WALL_T, HALF_W + WALL_T,
+			func(y: float, v: float) -> bool:
+				var dy := y - WALL_H
+				var r2 := v * v + dy * dy
+				return dy >= 0.0 and r2 >= rin and r2 <= rout)
+		# pipe on brackets along the left wall, above the doorways (a 2x2 voxel pipe)
+		kit.prism(m.rust, T, u0, u1, 2.1, 2.5, -2.2, -1.8,
+			func(y: float, v: float) -> bool: return Vector2(y - 2.3, v + 2.0).length() < 0.14)
 		var bu := u0 + 1.0
 		while bu < u1:
 			kit.box(m.dark_metal, Vector3(0.05, 0.05, 0.3), L.call(bu, 2.12, -HALF_W + 0.14), false)
 			bu += 2.0
 		# a thin cable run on the right wall
-		_cyl(m.black, 0.02, seg_len, L.call(uc, 1.95, HALF_W - 0.04) * Transform3D(Basis(Vector3.BACK, PI / 2), Vector3.ZERO), 5)
+		_cyl(m.black, 0.015, seg_len, L.call(uc, 1.95, HALF_W - 0.04) * Transform3D(Basis(Vector3.BACK, PI / 2), Vector3.ZERO), 5)
 		# water
 		var wm := MeshInstance3D.new()
 		wm.name = "Water_%s_%d" % [node_name, chunk]
@@ -495,7 +494,7 @@ func _tunnel_cap(n: Node3D, L: Callable, u: float, out: float, kind: String) -> 
 		var bv := -CH_HALF + 0.1
 		while bv < CH_HALF:
 			kit.box(m.rust, Vector3(0.04, 0.95, 0.04), L.call(uc, -0.15, bv))
-			bv += 0.16
+			bv += 0.2
 		kit.box(m.black, Vector3(0.1, 0.9, CH_HALF * 2), L.call(u + out * 1.5, -0.15, 0.0), false)
 		kit.box(m.black, Vector3(1.5, 0.1, CH_HALF * 2), L.call(u + out * 0.9, 0.35, 0.0), false)
 		kit.box(m.black, Vector3(1.5, 0.1, CH_HALF * 2), L.call(u + out * 0.9, -0.65, 0.0), false)
@@ -549,8 +548,8 @@ func _junction() -> void:
 	for p in [Vector3(43, 0, -2), Vector3(47, 0, -2), Vector3(43, 0, 2), Vector3(47, 0, 2)]:
 		kit.block(m.brick, Vector3(p.x - 0.35, floor_y, p.z - 0.35), Vector3(p.x + 0.35, top, p.z + 0.35))
 	# walls: arched openings where the tunnels come in
-	_arched_wall(Vector3(x0 - t * 0.5, 0, 0), Vector3(0, 0, 1), z0 - t, z1 + t, floor_y - 0.3, top)
-	_arched_wall(Vector3(45, 0, z0 - t * 0.5), Vector3(1, 0, 0), x0 - t - 45, x1 + t - 45, floor_y - 0.3, top)
+	_arched_wall(Vector3(x0 - t * 0.5, 0, 0), Vector3(1, 0, 0), (z1 - z0) * 0.5 + t, floor_y - 0.3, top)
+	_arched_wall(Vector3(45, 0, z0 - t * 0.5), Vector3(0, 0, 1), (x1 - x0) * 0.5 + t, floor_y - 0.3, top)
 	_wall_run(m.brick, Vector3(x1 + t * 0.5, 0, z0 - t), Vector3(x1 + t * 0.5, 0, z1 + t), t, floor_y - 0.3, top)
 	_wall_run(m.brick, Vector3(x0 - t, 0, z1 + t * 0.5), Vector3(x1 + t, 0, z1 + t * 0.5), t, floor_y - 0.3, top)
 	kit.block(m.concrete_dry, Vector3(x0 - t, top, z0 - t), Vector3(x1 + t, top + t, z1 + t))
@@ -574,29 +573,23 @@ func _junction() -> void:
 	kit.flush("Junction", n)
 	_sign(n, "OVERFLOW 3", Vector3(50.84, 2.4, 1.6), -PI / 2, 56, Color(0.6, 0.6, 0.55))
 
-## A flat wall with a tunnel-shaped opening. centre: middle of the opening at floor level on the
-## wall's centre line; along: the wall's direction; lo/hi: wall ends as distances along it.
-func _arched_wall(centre: Vector3, along: Vector3, lo: float, hi: float, y0: float, y1: float) -> void:
+## A flat wall with a tunnel-shaped opening, `half` long each side of the opening's centre.
+## centre: middle of the opening at floor level on the wall's centre line; normal: through the wall.
+func _arched_wall(centre: Vector3, normal: Vector3, half: float, y0: float, y1: float) -> void:
 	var t := WALL_T
-	var basis := Basis(along, Vector3.UP, along.cross(Vector3.UP))
-	var piece := func(a: float, b: float, ya: float, yb: float) -> void:
-		if b - a < 0.001 or yb - ya < 0.001:
-			return
-		kit.box(m.brick, Vector3(b - a, yb - ya, t), Transform3D(basis, centre + along * ((a + b) * 0.5) + Vector3.UP * ((ya + yb) * 0.5)))
-	piece.call(lo, -HALF_W, y0, y1)
-	piece.call(HALF_W, hi, y0, y1)
-	# below the opening: walkway level beside the channel, channel floor in the middle
-	piece.call(-HALF_W, -CH_HALF, y0, 0.0)
-	piece.call(CH_HALF, HALF_W, y0, 0.0)
-	piece.call(-CH_HALF, CH_HALF, y0, CH_BOTTOM)
-	# above it: stepped to follow the vault
-	var slices := 11
-	for i in slices:
-		var a := -HALF_W + i * (2.0 * HALF_W / slices)
-		var b := a + 2.0 * HALF_W / slices
-		var r := maxf(absf(a), absf(b))
-		var h := WALL_H + sqrt(maxf(0.0, HALF_W * HALF_W - r * r))
-		piece.call(a, b, h, y1)
+	var frame := Transform3D(Basis(normal, Vector3.UP, normal.cross(Vector3.UP)), centre)
+	kit.prism(m.brick, frame, -t * 0.5, t * 0.5, y0, y1, -half, half, func(y: float, v: float) -> bool:
+		if absf(v) >= HALF_W:
+			return true
+		var above_floor := y > 0.0 or (absf(v) < CH_HALF and y > CH_BOTTOM)
+		var under_arch := y < WALL_H or (y - WALL_H) * (y - WALL_H) + v * v < HALF_W * HALF_W
+		return not (above_floor and under_arch))
+	# collision: the wall beside the opening and the floor under it
+	for sv in [-1, 1]:
+		var w := half - HALF_W
+		kit.collider(Vector3(t, y1 - y0, w), frame * Transform3D(Basis(), Vector3(0, (y0 + y1) * 0.5, sv * (HALF_W + w * 0.5))))
+		kit.collider(Vector3(t, -y0, HALF_W - CH_HALF), frame * Transform3D(Basis(), Vector3(0, y0 * 0.5, sv * (HALF_W + CH_HALF) * 0.5)))
+	kit.collider(Vector3(t, CH_BOTTOM - y0, CH_HALF * 2), frame * Transform3D(Basis(), Vector3(0, (y0 + CH_BOTTOM) * 0.5, 0)))
 
 # ---------------------------------------------------------------- side rooms
 
