@@ -29,6 +29,10 @@ the code and helps the user learn Godot.
   or it is cut through above the elbow/knee (then it's a stump); empty = gone.
   Only head and torso have health (player 30/100, creature 90/300); either reaching 0 kills.
 - Each arm/leg is two voxel segments (upper + lower) joined at an elbow/knee.
+- The torso is a T (`BodyRig._shape_torso`): a 2-voxel shoulder bar the arms hang from
+  (flush, no gap), outer edges bevelled. Trimmed cells are part of the grid's `shape`, so they
+  draw as skin; carved cells draw as wounds. Torso colliders are two boxes (body + bar).
+  If the user doesn't like it, the next step is bending limbs, keeping the T torso.
 - Joint blocks: a voxel cube (limb-wide) at each shoulder, elbow, hip and knee
   (`BodyRig.joint_block()`), turned half the joint's angle so bent limbs look connected;
   hidden inside straight limbs. Wounds spill between a block and the segments it joins

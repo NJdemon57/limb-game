@@ -57,8 +57,8 @@ func test_blocks_hidden_inside_straight_limbs() -> void:
 		var l: String = NAMES[n]
 		var b := rig.joint_block(n)
 		var around: Array = [rig.voxel_part(l), rig.lower_voxel_part(l)]
-		if n.begins_with("hip"):
-			around.append(rig.voxel_part("torso"))
+		if n.begins_with("hip") or n.begins_with("shoulder"):
+			around.append(rig.voxel_part("torso"))  # their top halves tuck into the torso
 		var s := Vector3(b.grid.size) * BodyRig.VOXEL * 0.98 / 2.0
 		for i in 8:
 			var corner := b.global_transform * Vector3(s.x if i & 1 else -s.x, s.y if i & 2 else -s.y, s.z if i & 4 else -s.z)

@@ -91,3 +91,25 @@ func test_skin_face() -> void:
 	var g := VoxelGrid.new(Vector3i(3, 3, 3))
 	assert_true(g.is_skin_face(Vector3i(0, 0, 0), Vector3i(-1, 0, 0)))
 	assert_false(g.is_skin_face(Vector3i(1, 0, 0), Vector3i(-1, 0, 0)))
+
+func test_trim_removes_cells_from_the_shape() -> void:
+	var g := VoxelGrid.new(Vector3i(3, 3, 3))
+	g.trim([Vector3i(0, 2, 0)])
+	assert_eq(g.count(), 26)
+	assert_false(g.is_solid(Vector3i(0, 2, 0)))
+	assert_eq(g.shape_row(2, 0), 0b110, "trimmed cell is not part of the shape")
+	assert_eq(g.shape_row(1, 0), 0b111)
+	assert_eq(g.shape_row(3, 0), 0, "outside the part")
+
+func test_untrimmed_shape_is_the_full_box() -> void:
+	var g := VoxelGrid.new(Vector3i(4, 2, 2))
+	assert_eq(g.shape_row(1, 1), 0b1111)
+	assert_eq(g.shape_row(-1, 0), 0)
+
+func test_split_pieces_keep_the_shape() -> void:
+	var g := VoxelGrid.new(Vector3i(5, 1, 1))
+	g.trim([Vector3i(0, 0, 0)])
+	g.carve([Vector3i(2, 0, 0)])
+	var pieces := g.split_disconnected()
+	assert_eq(pieces.size(), 1)
+	assert_eq(pieces[0].shape_row(0, 0), 0b11110)

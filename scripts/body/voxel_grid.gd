@@ -16,6 +16,9 @@ var size: Vector3i
 var anchor: int
 var root_size: Vector3i   # size of the original, uncut part
 var offset: Vector3i      # where this grid's cell 0 sits inside the original part
+## The original part's shape, one row of bits per (y, z) of the original part (as _rows), for
+## parts that are not plain boxes (the T torso). Empty = the full box. Shared by cut pieces.
+var shape := PackedInt64Array()
 var _rows: PackedInt64Array
 var _full_row := 0
 var _count := 0
@@ -52,6 +55,26 @@ func carve(cells: Array) -> int:
 			removed += 1
 	_count -= removed
 	return removed
+
+## Removes cells from the part's shape itself (not a wound: their faces stay skin).
+## Only on a fresh, uncut grid.
+func trim(cells: Array) -> void:
+	assert(offset == Vector3i.ZERO and size == root_size)
+	if shape.is_empty():
+		shape = _rows.duplicate()
+	carve(cells)
+	for c in cells:
+		if in_bounds(c):
+			shape[c.y + size.y * c.z] &= ~(1 << c.x)
+
+## The original shape's row at (ry, rz) in original-part coordinates: bit x set where the
+## part had a cell. 0 outside the part.
+func shape_row(ry: int, rz: int) -> int:
+	if ry < 0 or rz < 0 or ry >= root_size.y or rz >= root_size.z:
+		return 0
+	if shape.is_empty():
+		return (1 << root_size.x) - 1
+	return shape[ry + root_size.y * rz]
 
 func cell_center(c: Vector3i) -> Vector3:
 	return Vector3(c) + Vector3(0.5, 0.5, 0.5)
@@ -188,6 +211,7 @@ func _extract(comp: Dictionary) -> VoxelGrid:
 	var g := VoxelGrid.new(hi - lo + Vector3i.ONE, Anchor.NONE, false)
 	g.root_size = root_size
 	g.offset = offset + lo
+	g.shape = shape
 	var n := 0
 	for r in comp:
 		var b: int = comp[r]

@@ -35,7 +35,6 @@ static func build(g: VoxelGrid, color: Color, voxel: float) -> ArrayMesh:
 	var half := Vector3(g.size) / 2.0
 	var cut := color.darkened(0.45)
 	var o := g.offset
-	var rs := g.root_size
 	var corners := []
 	for f in _FACES:
 		var scaled := PackedVector3Array()
@@ -53,6 +52,16 @@ static func build(g: VoxelGrid, color: Color, voxel: float) -> ArrayMesh:
 			var back := g.row(y, z - 1) if z > 0 else 0
 			# cells with all six neighbours solid are buried: skip them as a whole row
 			var exposed := r & ~(r & (r << 1) & (r >> 1) & up & down & front & back)
+			if exposed == 0:
+				continue
+			# the original shape around this row: a face is skin where the shape had no cell
+			var ry := o.y + y
+			var rz := o.z + z
+			var s_here := g.shape_row(ry, rz)
+			var s_up := g.shape_row(ry + 1, rz)
+			var s_down := g.shape_row(ry - 1, rz)
+			var s_front := g.shape_row(ry, rz + 1)
+			var s_back := g.shape_row(ry, rz - 1)
 			for x in sx:
 				if (exposed >> x) & 1 == 0:
 					continue
@@ -63,18 +72,16 @@ static func build(g: VoxelGrid, color: Color, voxel: float) -> ArrayMesh:
 				var o4 := (front >> x) & 1 == 0
 				var o5 := (back >> x) & 1 == 0
 				var rx := o.x + x
-				var ry := o.y + y
-				var rz := o.z + z
 				var b := _shade(rx, ry, rz)
 				var skin_col := Color(color.r * b, color.g * b, color.b * b, color.a)
 				var base := (Vector3(x, y, z) - half) * voxel
-				# a face is original skin if the cell beyond it lies outside the uncut part
-				if o0: _emit(verts, norms, cols, base, 0, corners, skin_col if rx + 1 >= rs.x else cut)
-				if o1: _emit(verts, norms, cols, base, 1, corners, skin_col if rx == 0 else cut)
-				if o2: _emit(verts, norms, cols, base, 2, corners, skin_col if ry + 1 >= rs.y else cut)
-				if o3: _emit(verts, norms, cols, base, 3, corners, skin_col if ry == 0 else cut)
-				if o4: _emit(verts, norms, cols, base, 4, corners, skin_col if rz + 1 >= rs.z else cut)
-				if o5: _emit(verts, norms, cols, base, 5, corners, skin_col if rz == 0 else cut)
+				# a face is original skin if the cell beyond it was never part of the shape
+				if o0: _emit(verts, norms, cols, base, 0, corners, skin_col if (s_here >> (rx + 1)) & 1 == 0 else cut)
+				if o1: _emit(verts, norms, cols, base, 1, corners, skin_col if rx == 0 or (s_here >> (rx - 1)) & 1 == 0 else cut)
+				if o2: _emit(verts, norms, cols, base, 2, corners, skin_col if (s_up >> rx) & 1 == 0 else cut)
+				if o3: _emit(verts, norms, cols, base, 3, corners, skin_col if (s_down >> rx) & 1 == 0 else cut)
+				if o4: _emit(verts, norms, cols, base, 4, corners, skin_col if (s_front >> rx) & 1 == 0 else cut)
+				if o5: _emit(verts, norms, cols, base, 5, corners, skin_col if (s_back >> rx) & 1 == 0 else cut)
 	var mesh := ArrayMesh.new()
 	if verts.is_empty():
 		return mesh

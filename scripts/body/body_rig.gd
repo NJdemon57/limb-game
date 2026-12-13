@@ -23,6 +23,9 @@ const ELBOW_RANGE := Vector2(0.0, 140.0)
 ## Joint blocks: a voxel cube at each shoulder, elbow, hip and knee that fills the gap when
 ## the joint bends. Drawn this much smaller so it never flickers against straight limbs.
 const JOINT_SHRINK := 0.98
+## The torso is a T: its top rows reach out over the arms as shoulders, and the arms hang
+## from under them, touching the body's sides. Its outer edges are rounded off.
+const SHOULDER_ROWS := 2
 
 @export var color := Color(0.55, 0.6, 0.65)
 ## Part sizes. Override keys to change proportions (creature uses this).
@@ -77,13 +80,16 @@ func build(b: LimbBody) -> void:
 	var torso := _size("torso")
 	var arm := _size("arm")
 	var leg := _size("leg")
-	# torso pivot at hips, mesh above it
-	_add_part("torso", _root, Vector3(0, hip, 0), Vector3(0, torso.y / 2, 0), torso)
+	# torso pivot at hips, mesh above it; as wide as body plus both shoulders
+	_add_part("torso", _root, Vector3(0, hip, 0), Vector3(0, torso.y / 2, 0), Vector3(torso.x + 2 * arm.x, torso.y, torso.z))
+	_shape_torso(voxel_part("torso"), int(round(arm.x / VOXEL)))
 	var t: Node3D = _parts["torso"]
 	_add_part("head", t, Vector3(0, torso.y, 0), Vector3(0, _size("head").y / 2 + 0.02, 0), _size("head"))
-	var sx := torso.x / 2 + arm.x / 2 + 0.02
-	_add_limb("arm_l", t, Vector3(-sx, torso.y - 0.05, 0), arm, 0.05)
-	_add_limb("arm_r", t, Vector3(sx, torso.y - 0.05, 0), arm, 0.05)
+	# arms hang from the underside of the shoulders, touching the body
+	var sx := torso.x / 2 + arm.x / 2
+	var shoulder_y := torso.y - SHOULDER_ROWS * VOXEL
+	_add_limb("arm_l", t, Vector3(-sx, shoulder_y, 0), arm, 0.0)
+	_add_limb("arm_r", t, Vector3(sx, shoulder_y, 0), arm, 0.0)
 	var lx := leg.x / 2 + 0.04
 	_add_limb("leg_l", _root, Vector3(-lx, hip, 0), leg, 0.0)
 	_add_limb("leg_r", _root, Vector3(lx, hip, 0), leg, 0.0)
@@ -116,10 +122,10 @@ func _add_limb(l: String, parent: Node3D, pivot_pos: Vector3, size: Vector3, top
 	_lower[l] = joint
 	_lower_offset[l] = vp.position
 	_seg_len[l] = [up_len, low_len]
-	# joint blocks, as wide as the limb. A shoulder's top lines up with the upper arm's top;
-	# a hip sits on its pivot (its top half hides in the torso).
+	# joint blocks, as wide as the limb. Shoulders and hips sit on their pivot, their top half
+	# hidden in the torso; a shoulder sits one voxel lower so it never fills the rounded edge.
 	var block := Vector3i(cells.x, cells.x, cells.z)
-	var root_y := top_ext - cells.x * VOXEL / 2.0 if top_ext > 0.0 else 0.0
+	var root_y := -VOXEL if l.begins_with("arm") else 0.0
 	_add_block(_root_joint(l), l, _parts[l], root_y, block)
 	_add_block(_mid_joint(l), l, joint, 0.0, block)
 
@@ -173,6 +179,32 @@ func _add_part(limb: String, parent: Node3D, pivot_pos: Vector3, mesh_off: Vecto
 	pivot.add_child(vp)
 	_parts[limb] = pivot
 	_mesh_offset[limb] = mesh_off
+
+## Cuts the torso grid into a T (shoulder rows full width, the body below only between the
+## arms, `arm_cells` wide on each side) and rounds it: every cell on two of the box's outer
+## faces goes, so edges and corners are bevelled (not under the shoulders, where arms sit).
+## Sets its collision boxes to the body and the shoulder bar.
+static func _shape_torso(vp: VoxelPart, arm_cells: int) -> void:
+	var g := vp.grid
+	var s := g.size
+	var bar_y := s.y - SHOULDER_ROWS
+	var out := []
+	for x in s.x:
+		for y in s.y:
+			for z in s.z:
+				var under_shoulder := y < bar_y and (x < arm_cells or x >= s.x - arm_cells)
+				var faces := int(x == 0 or x == s.x - 1) + int(y == 0 or y == s.y - 1) + int(z == 0 or z == s.z - 1)
+				if under_shoulder or faces >= 2:
+					out.append(Vector3i(x, y, z))
+	g.trim(out)
+	vp.rebuild()
+	var v := VOXEL
+	var full := Vector3(s) * v
+	var body := Vector3(s.x - 2 * arm_cells, bar_y, s.z) * v
+	vp.set_boxes([
+		AABB(Vector3(-body.x / 2.0, -full.y / 2.0, -full.z / 2.0), body),
+		AABB(Vector3(-full.x / 2.0, full.y / 2.0 - SHOULDER_ROWS * v, -full.z / 2.0), Vector3(full.x, SHOULDER_ROWS * v, full.z)),
+	])
 
 func _part_color(limb: String) -> Color:
 	return color.lightened(0.15) if limb == "head" else color
@@ -430,8 +462,8 @@ static func carve_debris(vp: VoxelPart, point: Vector3, dir: Vector3, kind: int,
 		_release_hinge(rb)
 		rb.queue_free()
 	else:
-		var cs = vp.get_meta("collider") if vp.has_meta("collider") else null
-		if cs and is_instance_valid(cs): cs.queue_free()
+		for cs in vp.get_meta("colliders", []):
+			if is_instance_valid(cs): cs.queue_free()
 		vp.queue_free()
 
 static func _release_hinge(rb: RigidBody3D) -> void:
@@ -468,14 +500,17 @@ static func _debris_body(l: String, owner_node: Node, cells: int) -> RigidBody3D
 	return rb
 
 static func _add_box_collider(rb: RigidBody3D, vp: VoxelPart, at: Transform3D) -> void:
-	var cs := CollisionShape3D.new()
-	cs.name = "Shape"
-	var shape := BoxShape3D.new()
-	shape.size = Vector3(vp.grid.size) * VOXEL
-	cs.shape = shape
-	cs.transform = at
-	rb.add_child(cs)
-	vp.set_meta("collider", cs)
+	var made := []
+	for b in vp.collision_boxes():
+		var cs := CollisionShape3D.new()
+		cs.name = "Shape"
+		var shape := BoxShape3D.new()
+		shape.size = b.size
+		cs.shape = shape
+		cs.transform = at * Transform3D(Basis(), b.get_center())
+		rb.add_child(cs)
+		made.append(cs)
+	vp.set_meta("colliders", made)
 
 func is_live_visible() -> bool:
 	return _root != null and is_instance_valid(_root) and _root.visible and not _root.is_queued_for_deletion()

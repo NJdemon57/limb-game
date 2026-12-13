@@ -109,6 +109,7 @@ func test_player_camera_jolts_when_hit() -> void:
 
 func test_corpse_gets_pushed() -> void:
 	await _setup()
+	seed(7)  # the ragdoll falls a random way: fix it, so the push is measured the same each run
 	creature.body.kill()
 	await frames(240)  # let the ragdoll come to rest
 	var rb: RigidBody3D = null

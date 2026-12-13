@@ -13,6 +13,9 @@ var rig: Node          # the live BodyRig, or null on debris
 var debris: RigidBody3D  # set when this part is a loose piece or a ragdoll part
 var mesh_instance: MeshInstance3D
 var hitbox: Area3D
+## Collision boxes in this node's space, for a part that is not a plain box (the T torso):
+## its hitbox and, as debris, its colliders. Empty = the grid's whole box.
+var boxes: Array[AABB] = []
 
 static var _material: StandardMaterial3D
 
@@ -38,14 +41,33 @@ func setup(g: VoxelGrid, limb_name: String, c: Color, body: LimbBody, owner_rig:
 	hitbox.set_meta("owner_body", body)
 	hitbox.set_meta("rig", owner_rig)
 	hitbox.set_meta("voxel_part", self)
-	var cs := CollisionShape3D.new()
-	var shape := BoxShape3D.new()
-	shape.size = Vector3(g.size) * BodyRig.VOXEL
-	cs.shape = shape
-	hitbox.add_child(cs)
+	_make_hitbox_shapes()
 	add_child(hitbox)
 	rebuild()
 	return self
+
+## The boxes that make up this part's outline (see `boxes`).
+func collision_boxes() -> Array[AABB]:
+	if not boxes.is_empty():
+		return boxes
+	var s := Vector3(grid.size) * BodyRig.VOXEL
+	return [AABB(-s / 2.0, s)]
+
+func set_boxes(list: Array[AABB]) -> void:
+	boxes = list
+	_make_hitbox_shapes()
+
+func _make_hitbox_shapes() -> void:
+	for c in hitbox.get_children():
+		hitbox.remove_child(c)
+		c.free()
+	for b in collision_boxes():
+		var cs := CollisionShape3D.new()
+		var shape := BoxShape3D.new()
+		shape.size = b.size
+		cs.shape = shape
+		cs.position = b.get_center()
+		hitbox.add_child(cs)
 
 func rebuild() -> void:
 	mesh_instance.mesh = VoxelMesher.build(grid, color, BodyRig.VOXEL)

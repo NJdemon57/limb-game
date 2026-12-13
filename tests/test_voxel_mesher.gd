@@ -46,3 +46,14 @@ func test_faces_wind_clockwise_from_outside() -> void:
 	for t in v.size() / 3:
 		var cross := (v[t * 3 + 1] - v[t * 3]).cross(v[t * 3 + 2] - v[t * 3])
 		assert_true(cross.dot(n[t * 3]) < 0.0, "triangle %d faces inward" % t)
+
+func test_trimmed_cells_leave_skin_not_cuts() -> void:
+	var g := VoxelGrid.new(Vector3i(3, 3, 3))
+	g.trim([Vector3i(1, 2, 1), Vector3i(0, 2, 0)])
+	assert_false(_has_color(VoxelMesher.build(g, C, 0.05), C.darkened(0.45)))
+
+func test_wound_beside_a_trim_is_still_dark() -> void:
+	var g := VoxelGrid.new(Vector3i(3, 3, 3))
+	g.trim([Vector3i(0, 2, 0)])
+	g.carve([Vector3i(1, 2, 1)])
+	assert_true(_has_color(VoxelMesher.build(g, C, 0.05), C.darkened(0.45)))

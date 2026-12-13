@@ -21,18 +21,20 @@ func test_melee_hits_named_limb() -> void:
 func test_melee_misses_beyond_reach() -> void:
 	var t := _target(Vector3(0, 0, -5))
 	await frames(2)
+	var whole: int = t[1].voxel_part("torso").grid.count()
 	assert_eq(Attack.melee(t[2], Vector3(0, 1.1, 0), Vector3.FORWARD, 2.0, Wound.Kind.BLUNT, 10.0, null), "")
 	assert_near(t[0].hp("torso"), 100.0)
-	assert_eq(t[1].voxel_part("torso").grid.count(), 1176)
+	assert_eq(t[1].voxel_part("torso").grid.count(), whole)
 
 func test_melee_ignores_self() -> void:
 	var me := _target(Vector3(0, 0, 0))
 	var t := _target(Vector3(0, 0, -1.5))
 	await frames(2)
+	var whole: int = me[1].voxel_part("torso").grid.count()
 	var hit := Attack.melee(me[2], Vector3(0, 1.1, 0.5), Vector3.FORWARD, 3.0, Wound.Kind.BLUNT, 10.0, me[0])
 	assert_eq(hit, "torso")
 	assert_near(me[0].hp("torso"), 100.0)
-	assert_eq(me[1].voxel_part("torso").grid.count(), 1176)
+	assert_eq(me[1].voxel_part("torso").grid.count(), whole)
 	assert_near(t[0].hp("torso"), 90.0)
 
 func test_arrow_damages_limb() -> void:
