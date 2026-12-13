@@ -22,6 +22,12 @@ const NECK_GAP := 0.02
 ## default, so a raised arm lifts its shoulder up beside the head.
 
 var skel: Skeleton3D
+## "Shoulder out" lifts the whole shoulder (the bar from beside the neck to its end, with the
+## arm hanging from it) around a point beside the neck, from flat up to SHOULDER_OUT_MAX
+## radians, and no further. The arm itself only swings forward/back at the shoulder.
+const COLLAR_X := 2 * VOXEL        # the lift's pivot, this far from the middle
+const SHOULDER_OUT_MAX := 0.42     # about 24 degrees
+
 var softness := 0.15  # length of the bend zone at each joint, metres
 var shoulder_pivot := SHOULDER_ROWS * VOXEL
 var bones := {}       # bone name -> index
@@ -44,7 +50,9 @@ func _ready() -> void:
 	_bone("head", "torso", Vector3(0, TORSO.y * VOXEL, 0))
 	for side in ["l", "r"]:
 		var sx := -1.0 if side == "l" else 1.0
-		_bone("arm_" + side, "torso", Vector3(sx * arm_x, shoulder_y + shoulder_pivot, 0))
+		var collar_y := shoulder_y + SHOULDER_ROWS * VOXEL / 2.0  # the bar's middle
+		_bone("collar_" + side, "torso", Vector3(sx * COLLAR_X, collar_y, 0))
+		_bone("arm_" + side, "collar_" + side, Vector3(sx * (arm_x - COLLAR_X), shoulder_y + shoulder_pivot - collar_y, 0))
 		_bone("fore_" + side, "arm_" + side, Vector3(0, -ARM.y * VOXEL / 2.0 - shoulder_pivot, 0))
 		_bone("thigh_" + side, "hips", Vector3(sx * leg_x, 0, 0))
 		_bone("shin_" + side, "thigh_" + side, Vector3(0, -LEG.y * VOXEL / 2.0, 0))
@@ -54,11 +62,10 @@ func _ready() -> void:
 ## Moves the shoulder's turning point to `h` metres above the shoulder bar's underside.
 func set_shoulder_pivot(h: float) -> void:
 	shoulder_pivot = h
-	var shoulder_y := TORSO.y * VOXEL - SHOULDER_ROWS * VOXEL
 	for side in ["l", "r"]:
 		var arm: int = bones["arm_" + side]
 		var x := skel.get_bone_rest(arm).origin.x
-		skel.set_bone_rest(arm, Transform3D(Basis(), Vector3(x, shoulder_y + h, 0)))
+		skel.set_bone_rest(arm, Transform3D(Basis(), Vector3(x, h - SHOULDER_ROWS * VOXEL / 2.0, 0)))
 		skel.set_bone_rest(bones["fore_" + side], Transform3D(Basis(), Vector3(0, -ARM.y * VOXEL / 2.0 - h, 0)))
 	build_meshes()
 
@@ -109,16 +116,20 @@ func _w_head(_p: Vector3) -> Dictionary:
 	return {bones.head: 1.0}
 
 ## The torso: its bottom follows the hips (where the legs are pinned), the rest the torso,
-## except the shoulder caps: each moves wholly with its arm, and the torso next to it
-## blends over `softness` (inwards across the bar, and down the body's side).
+## except the shoulders. Each shoulder cap (over the arm) moves wholly with its arm; the bar
+## from beside the neck to the cap lifts with the collar. Both fade into the torso down the
+## body's side over `softness`.
 func _w_torso(p: Vector3) -> Dictionary:
 	var s := HIP + TORSO.y * VOXEL - SHOULDER_ROWS * VOXEL - p.y  # below the shoulder bar
 	var body_half := TORSO.x * VOXEL / 2.0
-	var across := smoothstep(body_half - softness, body_half, absf(p.x))
-	var arm_w := across * (1.0 - smoothstep(0.0, softness, s))
+	var down := 1.0 - smoothstep(0.0, softness, s)
+	var arm_w := smoothstep(body_half - softness, body_half, absf(p.x)) * down
+	var collar_w := (1.0 - arm_w) * smoothstep(COLLAR_X, COLLAR_X + softness, absf(p.x)) * down
+	var rest := 1.0 - arm_w - collar_w
 	var t := smoothstep(0.0, softness, p.y - HIP)
-	var arm: int = bones.arm_l if p.x < 0.0 else bones.arm_r
-	return {bones.hips: (1.0 - arm_w) * (1.0 - t), bones.torso: (1.0 - arm_w) * t, arm: arm_w}
+	var left := p.x < 0.0
+	return {bones.hips: rest * (1.0 - t), bones.torso: rest * t,
+		bones.collar_l if left else bones.collar_r: collar_w, bones.arm_l if left else bones.arm_r: arm_w}
 
 ## An arm or leg hanging from `top_y`. A leg (`pinned`) has its top fixed to the parent
 ## (`root`) and blends into the upper bone over `softness`; an arm follows its upper bone all
@@ -204,11 +215,16 @@ func _add_part(size: Vector3i, solid: Callable, origin: Vector3, color: Color, w
 # --- posing ---
 
 ## Rotations (Euler, the game's pose keys and signs): arm_l/r +x forward, +z (right arm)
-## outward; elbow_l/r +x bends; leg_l/r +x forward; knee_l/r -x bends back; torso, head.
+## outward, which lifts the shoulder (clamped to SHOULDER_OUT_MAX) instead of swinging the arm; elbow_l/r +x bends; leg_l/r +x forward; knee_l/r -x bends back; torso, head.
 ## "drop" lowers the hips (crouching).
 func set_pose(pose: Dictionary) -> void:
 	var map := {"torso": "torso", "head": "head", "arm_l": "arm_l", "arm_r": "arm_r", "elbow_l": "fore_l",
 		"elbow_r": "fore_r", "leg_l": "thigh_l", "leg_r": "thigh_r", "knee_l": "shin_l", "knee_r": "shin_r"}
 	for k in map:
-		skel.set_bone_pose_rotation(bones[map[k]], Quaternion.from_euler(pose.get(k, Vector3.ZERO)))
+		var r: Vector3 = pose.get(k, Vector3.ZERO)
+		if k == "arm_l" or k == "arm_r":
+			var out := clampf(r.z, 0.0, SHOULDER_OUT_MAX) if k == "arm_r" else clampf(r.z, -SHOULDER_OUT_MAX, 0.0)
+			skel.set_bone_pose_rotation(bones["collar_" + k.right(1)], Quaternion.from_euler(Vector3(0, 0, out)))
+			r.z = 0.0
+		skel.set_bone_pose_rotation(bones[map[k]], Quaternion.from_euler(r))
 	skel.set_bone_pose_position(bones.hips, Vector3(0, HIP - pose.get("drop", 0.0), 0))

@@ -81,7 +81,7 @@ func _ui() -> void:
 	box.add_child(title)
 	var row := HBoxContainer.new()
 	box.add_child(row)
-	for m in [["walk", "Walk"], ["side", "Arms out"], ["forward", "Arms forward"], ["crouch", "Crouch"], ["wave", "Wave"], ["manual", "Sliders"]]:
+	for m in [["walk", "Walk"], ["side", "Shoulders up"], ["forward", "Arms forward"], ["crouch", "Crouch"], ["wave", "Wave"], ["manual", "Sliders"]]:
 		var b := Button.new()
 		b.text = m[1]
 		b.pressed.connect(func(): mode = m[0])
@@ -96,7 +96,7 @@ func _ui() -> void:
 	hint.text = "Sliders (pick \"Sliders\" above):"
 	box.add_child(hint)
 	box.add_child(_slider("arm_fwd", "Shoulder forward", -1.5, 3.0, 0.8, 0.01))
-	box.add_child(_slider("arm_out", "Shoulder out", 0.0, 2.8, 0.0, 0.01))
+	box.add_child(_slider("arm_out", "Shoulder out", 0.0, BendBody.SHOULDER_OUT_MAX, 0.0, 0.01))
 	box.add_child(_slider("elbow", "Elbow", 0.0, 2.5, 1.2, 0.01))
 	box.add_child(_slider("leg", "Hip forward", -1.0, 1.8, 0.6, 0.01))
 	box.add_child(_slider("knee", "Knee", 0.0, 2.5, 1.0, 0.01))
@@ -167,8 +167,8 @@ func _pose() -> Dictionary:
 			p.drop = 0.03 * absf(cos(ph))
 		"side":
 			var k := _wave01(1.6)
-			p.arm_l = Vector3(0, 0, -2.6 * k)
-			p.arm_r = Vector3(0, 0, 2.6 * k)
+			p.arm_l = Vector3(0, 0, -BendBody.SHOULDER_OUT_MAX * k)
+			p.arm_r = Vector3(0, 0, BendBody.SHOULDER_OUT_MAX * k)
 			p.elbow_l = Vector3(0.6 * k, 0, 0)
 			p.elbow_r = Vector3(0.6 * k, 0, 0)
 		"forward":
@@ -192,7 +192,7 @@ func _pose() -> Dictionary:
 			p.drop = 0.8 * (1.0 - cos(a))
 		"wave":
 			var k := _wave01(5.0)
-			p.arm_r = Vector3(0, 0, 2.7)
+			p.arm_r = Vector3(2.8, 0, BendBody.SHOULDER_OUT_MAX)
 			p.elbow_r = Vector3(0.2 + 1.2 * k, 0, 0)
 			p.arm_l = Vector3(0.1, 0, -0.05)
 		"manual":
