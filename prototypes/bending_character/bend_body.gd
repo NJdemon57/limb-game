@@ -16,6 +16,10 @@ const HEAD := Vector3i(8, 8, 8)
 const SHOULDER_ROWS := 2
 const HIP := 0.8
 const NECK_GAP := 0.02
+## The shoulder joint is the shoulder bar's end over the arm plus the arm's top: it turns with
+## the arm, starting at the top of the bar, and fades into the torso over this many metres
+## (inwards across the bar, and down the body's side).
+const SHOULDER_RAMP := 0.1
 
 var skel: Skeleton3D
 var softness := 0.15  # length of the bend zone at each joint, metres
@@ -70,8 +74,8 @@ func build_meshes() -> void:
 	for side in ["l", "r"]:
 		var sx := -1.0 if side == "l" else 1.0
 		var arm_cx := sx * (TORSO.x * v / 2.0 + ARM.x * v / 2.0)
-		_add_part(ARM, _box_solid, Vector3(arm_cx - ARM.x * v / 2.0, shoulder_y - ARM.y * v, -ARM.z * v / 2.0), COLOR, _w_limb.bind(shoulder_y, ARM.y * v / 2.0, "torso", "arm_" + side, "fore_" + side))
-		_add_part(LEG, _box_solid, Vector3(sx * leg_x - LEG.x * v / 2.0, 0, -LEG.z * v / 2.0), COLOR, _w_limb.bind(HIP, LEG.y * v / 2.0, "hips", "thigh_" + side, "shin_" + side))
+		_add_part(ARM, _box_solid, Vector3(arm_cx - ARM.x * v / 2.0, shoulder_y - ARM.y * v, -ARM.z * v / 2.0), COLOR, _w_limb.bind(shoulder_y, ARM.y * v / 2.0, -SHOULDER_ROWS * v, "torso", "arm_" + side, "fore_" + side))
+		_add_part(LEG, _box_solid, Vector3(sx * leg_x - LEG.x * v / 2.0, 0, -LEG.z * v / 2.0), COLOR, _w_limb.bind(HIP, LEG.y * v / 2.0, 0.0, "hips", "thigh_" + side, "shin_" + side))
 
 # --- shapes ---
 
@@ -92,17 +96,31 @@ func _torso_solid(c: Vector3i, s: Vector3i) -> bool:
 func _w_head(_p: Vector3) -> Dictionary:
 	return {bones.head: 1.0}
 
-## The torso's bottom follows the hips (where the legs are pinned), the rest the torso.
-func _w_torso(p: Vector3) -> Dictionary:
-	var t := smoothstep(0.0, softness, p.y - HIP)
-	return {bones.hips: 1.0 - t, bones.torso: t}
+## How much the shoulder joint follows the arm, `s` metres below the shoulder bar's
+## underside (negative inside the bar): nothing at the bar's top, all of it `softness` down
+## the arm. The arm's top and the bar's underside get the same value, so the seam stays shut.
+func _shoulder_t(s: float) -> float:
+	return smoothstep(-SHOULDER_ROWS * VOXEL, softness, s)
 
-## An arm or leg hanging from `top_y`: its top is pinned to the parent (`root`), then it
-## blends into the upper bone over `softness`, and from upper to lower bone around the
-## elbow/knee, `upper_len` below the top.
-func _w_limb(p: Vector3, top_y: float, upper_len: float, root: String, upper: String, lower: String) -> Dictionary:
+## The torso: its bottom follows the hips (where the legs are pinned), the rest the torso,
+## except the shoulder joint, which also follows the arm on its side (full over the arm,
+## fading out towards the neck and down the body's side).
+func _w_torso(p: Vector3) -> Dictionary:
+	var s := HIP + TORSO.y * VOXEL - SHOULDER_ROWS * VOXEL - p.y
+	var body_half := TORSO.x * VOXEL / 2.0
+	var across := smoothstep(body_half - SHOULDER_RAMP, body_half, absf(p.x))
+	var arm_w := across * _shoulder_t(minf(s, 0.0)) * (1.0 - smoothstep(0.0, SHOULDER_RAMP, s))
+	var t := smoothstep(0.0, softness, p.y - HIP)
+	var arm: int = bones.arm_l if p.x < 0.0 else bones.arm_r
+	return {bones.hips: (1.0 - arm_w) * (1.0 - t), bones.torso: (1.0 - arm_w) * t, arm: arm_w}
+
+## An arm or leg hanging from `top_y`: it blends from the parent (`root`) into the upper bone
+## between `start` (metres below the top; negative starts above it, inside the parent) and
+## `softness` below the top, then from upper to lower bone around the elbow/knee, `upper_len`
+## below the top.
+func _w_limb(p: Vector3, top_y: float, upper_len: float, start: float, root: String, upper: String, lower: String) -> Dictionary:
 	var s := top_y - p.y
-	var t1 := smoothstep(0.0, softness, s)
+	var t1 := smoothstep(start, softness, s)
 	var t2 := smoothstep(upper_len - softness / 2.0, upper_len + softness / 2.0, s)
 	return {bones[root]: 1.0 - t1, bones[upper]: t1 * (1.0 - t2), bones[lower]: t1 * t2}
 
