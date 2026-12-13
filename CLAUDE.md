@@ -132,22 +132,3 @@ the code and helps the user learn Godot.
   collision is still box colliders. Breakable walls will need chunk meshes and collision rebuilt
   from VoxelWorld. Build is ~0.3 s native, ~0.7 s in the browser (1.9 M voxels).
 - The GitHub repository is public; the user hasn't said whether to make it private.
-
-## Claude Code Game Studios (installed)
-
-The Game Studios framework (github.com/Donchitos/Claude-Code-Game-Studios v1.3.0, MIT, see
-`.claude/LICENSE-ccgs`) is installed: 49 agents in `.claude/agents/`, about 75 skills in
-`.claude/skills/` (slash commands such as `/next-step`, `/adopt`, `/brainstorm`, `/quick-design`,
-`/prototype`, `/playtest-report`, `/balance-check`, `/sprint-plan`, `/team-combat`, `/team-level`),
-hooks in `.claude/hooks/` wired in `.claude/settings.json`, and settings in `project.yaml`
-(engine set to Godot 4.8, code in `scripts/`, tests in `tests/`). Its own docs are under
-`.claude/docs/` (start with `quick-start.md`) and `docs/WORKFLOW-GUIDE.md`; Godot API notes are in
-`docs/engine-reference/godot/` (written for 4.7, the project runs 4.8). Game design documents go
-in `design/gdd/` (rules in `design/CLAUDE.md`).
-
-**This file's rules win over the framework's.** Its collaboration protocol (ask before every
-write, no commits without instruction, approval per file) does not apply here: "lesgo" still
-means go, finished work is still tested, committed, pushed to main and published, replies stay
-in English, and subagents still need the user's request (the user running a skill that starts
-agents, such as a `/team-*` skill, counts as asking). Framework skills that clash with ones
-already in this environment: `/code-review`, `/brainstorm`, `/help`, `/settings`.
